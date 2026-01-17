@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>研究生活 - Graduate Life Sim</title>
+  <style>
+    :root {
+      --primary: #2c3e50;
+      --accent: #3498db;
+      --success: #27ae60;
+      --danger: #e74c3c;
+      --warning: #f1c40f;
+      --bg: #f4f7f6;
+      --card: #ffffff;
+      --muted: #6b7280;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      background: var(--bg);
+      margin: 0;
+      display: flex;
+      justify-content: center;
+      color: #111827;
+    }
+
+    #game-container {
+      width: 100%;
+      max-width: 900px;
+      min-height: 100vh;
+      background: var(--card);
+      box-shadow: 0 0 12px rgba(0,0,0,0.08);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--primary);
+      color: #fff;
+      padding: 12px 14px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .topbar .left { font-weight: 800; }
+    .topbar .right { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .pill {
+      background: rgba(255,255,255,0.14);
+      border: 1px solid rgba(255,255,255,0.18);
+      padding: 4px 8px;
+      border-radius: 999px;
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+      white-space: nowrap;
+    }
+
+    .statusbar {
+      position: sticky;
+      top: 54px;
+      z-index: 40;
+      background: #f8fafc;
+      border-bottom: 1px solid #e5e7eb;
+      padding: 12px 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 760px) {
+      .statusbar { grid-template-columns: 1fr; top: 84px; }
+    }
+
+    .card {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .card h4 {
+      margin: 0 0 8px 0;
+      font-size: 0.95rem;
+      color: #111827;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 6px 0;
+      font-size: 0.92rem;
+    }
+    .muted { color: var(--muted); }
+
+    .bar {
+      width: 58%;
+      height: 10px;
+      background: #e5e7eb;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid #e5e7eb;
+    }
+    .fill {
+      height: 100%;
+      width: 0%;
+      background: var(--success);
+      transition: width 0.35s ease;
+    }
+    .fill.danger { background: var(--danger); }
+    .fill.warning { background: var(--warning); }
+
+    /* 双论文进度 */
+    .progress-wrap { padding: 10px 14px; border-bottom: 1px solid #e5e7eb; background: #fff; }
+    .progress-grid { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 760px) { .progress-grid { grid-template-columns: 1fr; } }
+
+    .p-title { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+    .p-title b { font-size: 0.95rem; }
+    .progress-bar {
+      height: 12px;
+      background: #e5e7eb;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid #e5e7eb;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.35s ease;
+    }
+    .progress-fill.success { background: var(--success); }
+
+    /* log */
+    #log {
+          flex-grow: 1;
+          padding: 14px;
+          overflow-y: auto;
+          background: #fbfbfb;
+          border-top: 1px solid #e5e7eb;
+
+          max-height: calc(100vh - 420px);
+    }
+    .log-item {
+      padding: 10px 10px;
+      border: 1px solid #eee;
+      border-radius: 10px;
+      background: #fff;
+      margin-bottom: 10px;
+    }
+    .log-item .t {
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+    .delta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 0.9rem;
+    }
+    .tag {
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid #e5e7eb;
+      background: #f9fafb;
+    }
+    .tag.pos { border-color: rgba(39,174,96,0.35); background: rgba(39,174,96,0.08); }
+    .tag.neg { border-color: rgba(231,76,60,0.35); background: rgba(231,76,60,0.08); }
+
+    .action-zone {
+      position: sticky;
+      bottom: 0;
+      z-index: 30;
+
+      padding: 16px 14px 18px 14px;
+      border-top: 1px solid #e5e7eb;
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+      background: #fff;
+    }
+    button {
+      padding: 10px 16px;
+      cursor: pointer;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 800;
+      min-width: 170px;
+    }
+    button:hover { opacity: 0.92; }
+    button.secondary { background: #111827; }
+    button.ghost { background: #fff; color: #111827; border: 1px solid #e5e7eb; }
+
+    /* 弹窗 */
+    #modal-overlay {
+      position: fixed;
+      top:0; left:0;
+      width:100%; height:100%;
+      background: rgba(0,0,0,0.7);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 100;
+      padding: 18px;
+    }
+    #modal {
+      background: #fff;
+      width: 100%;
+      max-width: 580px;
+      padding: 18px;
+      border-radius: 14px;
+      border: 1px solid #e5e7eb;
+      box-shadow: 0 18px 50px rgba(0,0,0,0.25);
+    }
+    #modal h3 { margin: 0 0 8px 0; }
+    #modal p { margin: 0; color: #111827; line-height: 1.6; }
+    .modal-btns {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    /* 输入框 */
+    .input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #e5e7eb;
+      outline: none;
+      font-size: 1rem;
+      margin-top: 10px;
+    }
+
+    /* toast */
+    #effect-toast {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 20px;
+      z-index: 200;
+      background: rgba(17,24,39,0.92);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.14);
+      padding: 10px 12px;
+      border-radius: 12px;
+      display: none;
+      max-width: min(900px, 92vw);
+    }
+    #effect-toast .line {
+      display:flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.92rem;
+    }
+    #week-toast {
+      position: fixed;
+      top: 96px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 210;
+      background: rgba(255,255,255,0.96);
+      color: #111827;
+      border: 1px solid #e5e7eb;
+      padding: 10px 12px;
+      border-radius: 12px;
+      display: none;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.12);
+      font-weight: 900;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="game-container">
+    <div class="topbar">
+      <div class="left" id="time-display">第 1 学期 | 第 1 周</div>
+      <div class="right">
+        <span class="pill">玩家：<b id="player-name">未命名</b></span>
+        <span class="pill">导师 <b id="npc-0">20</b></span>
+        <span class="pill">师兄 <b id="npc-1">10</b></span>
+        <span class="pill">师姐 <b id="npc-2">10</b></span>
+        <span class="pill" id="npc-3-pill" style="display:none;">师妹 <b id="npc-3">0</b></span>
+      </div>
+    </div>
+
+    <div class="statusbar">
+      <div class="card">
+        <h4>资源（体力/压力为0~100）</h4>
+        <div class="row">
+          <span>体力 <span class="muted" id="res-text-0">(100/100)</span></span>
+          <div class="bar"><div id="res-bar-0" class="fill"></div></div>
+        </div>
+        <div class="row">
+          <span>压力 <span class="muted" id="res-text-1">(10/100)</span></span>
+          <div class="bar"><div id="res-bar-1" class="fill danger"></div></div>
+        </div>
+        <div class="row">
+          <span>经济 <span class="muted" id="res-text-2">(200)</span></span>
+          <span><b id="res-2">200</b></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h4>基础属性（上限100；开局随机≤20，总和≤60）</h4>
+        <div class="row"><span>脑力</span><b id="prop-0">0</b></div>
+        <div class="row"><span>心智</span><b id="prop-1">0</b></div>
+        <div class="row"><span>体魄</span><b id="prop-2">0</b></div>
+        <div class="row"><span>情商</span><b id="prop-3">0</b></div>
+      </div>
+    </div>
+
+    <div class="progress-wrap">
+      <div class="progress-grid">
+        <div class="card">
+          <div class="p-title">
+            <b>小论文进度</b>
+            <span class="muted"><span id="progress-small-num">0</span> / 100</span>
+          </div>
+          <div class="progress-bar"><div id="progress-small-fill" class="progress-fill"></div></div>
+        </div>
+        <div class="card">
+          <div class="p-title">
+            <b>大论文进度</b>
+            <span class="muted"><span id="progress-big-num">0</span> / 100</span>
+          </div>
+          <div class="progress-bar"><div id="progress-big-fill" class="progress-fill"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="log"></div>
+    <div class="action-zone" id="actions"></div>
+  </div>
+
+  <!-- 通用弹窗 -->
+  <div id="modal-overlay">
+    <div id="modal">
+      <h3 id="modal-title"></h3>
+      <p id="modal-content"></p>
+      <div id="modal-extra"></div>
+      <div class="modal-btns" id="modal-options"></div>
+    </div>
+  </div>
+
+  <div id="effect-toast"><div class="line" id="effect-line"></div></div>
+  <div id="week-toast"></div>
+
+  <script>
+    // -------------------------
+    // 数据与状态
+    // -------------------------
+    let gameData = { decisions: [], events: [], options: [] };
+
+    // res: [体力, 压力, 经济]
+    // prop: [脑力, 心智, 体魄, 情商]
+    // npc: [导师, 师兄, 师姐, 师妹]
+    let state = {
+      semesterStart: { small: 0, big: 0 },
+      playerName: "",
+      season: 1,
+      week: 1,
+      res: [100, 10, 200],
+      prop: [0, 0, 0, 0],
+      npc: [20, 10, 10, 0],
+      progress: { small: 0, big: 0 },
+      _didWeeklyEvent: false,
+      history: {
+        triggeredEventIds: new Set(),   // 触发过的事件ID
+        selectedOptionIds: new Set()    // 选过的选项ID (select_id)
+      },
+      gameOver: false
+    };
+
+    const RES_MAX = [100, 100, Infinity];
+    const PROP_MAX = 100;
+
+    const RES_NAMES = ["体力", "压力", "经济"];
+    const PROP_NAMES = ["脑力", "心智", "体魄", "情商"];
+    const NPC_NAMES = ["导师", "师兄", "师姐", "师妹"];
+
+    // -------------------------
+    // 工具函数
+    // -------------------------
+    function clamp(x, min, max) { return Math.max(min, Math.min(max, x)); }
+    function inRangeStr(range, val) {
+  if (!range) return false;
+  const [a, b] = String(range).split("|").map(Number);
+  return val >= a && val < b;
+}
+
+function doSemesterSummary(seasonFinished) {
+  const delta =
+    Math.max(0, state.progress.small - state.semesterStart.small) +
+    Math.max(0, state.progress.big - state.semesterStart.big);
+
+  const rows = gameData.semester || [];
+  const row = rows.find(r => inRangeStr(r.research, delta));
+
+  if (!row) return;
+
+  const tags = [];
+
+  if (row.property) {
+    const p = row.property.split("|").map(Number);
+    state.prop = applyPropDelta(state.prop, p);
+    ["脑力","心智","体魄","情商"].forEach((n,i)=>{
+      if (p[i]) tags.push({label:`${n}+${p[i]}`, v:p[i]});
+    });
+  }
+
+  if (row.money) {
+    state.res[2] += Number(row.money);
+    tags.push({label:`奖学金+${row.money}`, v:row.money});
+  }
+
+  addLog(
+    `学期总结（S${seasonFinished}）`,
+    `本学期研究推进：${delta}\n导师评语：${row.text}`,
+    tags
+  );
+
+  state.semesterStart = {
+    small: state.progress.small,
+    big: state.progress.big
+  };
+}
+
+    // "1" 或 "1|20"
+    function isInRange(range, val) {
+      if (range === undefined || range === null || range === "") return false;
+      const s = String(range);
+      if (!s.includes("|")) return parseInt(s, 10) === val;
+      const [min, max] = s.split("|").map(Number);
+      return val >= min && val <= max;
+    }
+
+    // "a|b|c" -> [a,b,c]
+    function parseArr(str) {
+      if (str === undefined || str === null || str === "") return null;
+      return String(str).split("|").map(v => parseInt(v, 10) || 0);
+    }
+
+    function diffArray(before, after) {
+      return after.map((v, i) => v - before[i]);
+    }
+
+    function formatSigned(n) {
+      if (n > 0) return `+${n}`;
+      if (n < 0) return `${n}`;
+      return `+0`;
+    }
+
+    function buildTag(label, v) { return { label, v }; }
+
+    function buildDeltaTags(dRes, dProp, dNpc, dSmall, dBig) {
+      const tags = [];
+      for (let i = 0; i < dRes.length; i++) if (dRes[i] !== 0) tags.push(buildTag(`${RES_NAMES[i]}${formatSigned(dRes[i])}`, dRes[i]));
+      for (let i = 0; i < dProp.length; i++) if (dProp[i] !== 0) tags.push(buildTag(`${PROP_NAMES[i]}${formatSigned(dProp[i])}`, dProp[i]));
+      for (let i = 0; i < dNpc.length; i++) if (dNpc[i] !== 0) tags.push(buildTag(`${NPC_NAMES[i]}好感${formatSigned(dNpc[i])}`, dNpc[i]));
+      if (dSmall !== 0) tags.push(buildTag(`小论文进度${formatSigned(dSmall)}`, dSmall));
+      if (dBig !== 0) tags.push(buildTag(`大论文进度${formatSigned(dBig)}`, dBig));
+      return tags;
+    }
+
+    function showEffectToast(tags) {
+      if (!tags || tags.length === 0) return;
+      const box = document.getElementById("effect-toast");
+      const line = document.getElementById("effect-line");
+      line.innerHTML = tags.map(t => {
+        const cls = (t.v >= 0) ? "pos" : "neg";
+        return `<span class="tag ${cls}">${t.label}</span>`;
+      }).join("");
+      box.style.display = "block";
+      clearTimeout(showEffectToast._t);
+      showEffectToast._t = setTimeout(() => box.style.display = "none", 1600);
+    }
+
+    function showWeekToast() {
+      const wt = document.getElementById("week-toast");
+      wt.textContent = `新的一周到来了！（S${state.season} W${state.week}）`;
+      wt.style.display = "block";
+      clearTimeout(showWeekToast._t);
+      showWeekToast._t = setTimeout(() => wt.style.display = "none", 1400);
+    }
+
+    function addLog(title, body, tags) {
+      const l = document.getElementById("log");
+      const div = document.createElement("div");
+      div.className = "log-item";
+      const tagHtml = (tags && tags.length)
+        ? `<div class="delta">${tags.map(t => {
+            const cls = (t.v >= 0) ? "tag pos" : "tag neg";
+            return `<span class="${cls}">${t.label}</span>`;
+          }).join("")}</div>`
+        : "";
+      div.innerHTML = `<div class="t">${title}</div><div>${body || ""}</div>${tagHtml}`;
+      l.prepend(div);
+    }
+
+    // -------------------------
+    // 属性与资源变动规则
+    // -------------------------
+    // 属性：>80 时“正向获取减半”
+    function applyPropDelta(curr, deltaArr) {
+      const next = curr.slice();
+      for (let i = 0; i < next.length; i++) {
+        let d = deltaArr[i] || 0;
+        if (d > 0 && next[i] >= 80) d = Math.floor(d / 2);
+        next[i] = clamp(next[i] + d, 0, PROP_MAX);
+      }
+      return next;
+    }
+
+    function applyResDelta(curr, deltaArr) {
+      const next = curr.slice();
+      for (let i = 0; i < next.length; i++) {
+        const d = deltaArr[i] || 0;
+        const maxv = RES_MAX[i];
+        const nv = next[i] + d;
+        next[i] = (maxv === Infinity) ? Math.max(0, nv) : clamp(nv, 0, maxv);
+      }
+      return next;
+    }
+
+    function applyNpcDelta(curr, deltaArr) {
+      const next = curr.slice();
+      for (let i = 0; i < next.length; i++) {
+        const d = deltaArr[i] || 0;
+        next[i] = Math.max(0, next[i] + d);
+      }
+      return next;
+    }
+
+    // -------------------------
+    // 触发条件系统（抉择/事件共用）
+    // -------------------------
+    // 约定：pre_property / pre_token / love 都是 "a|b|c|d" 表示“最小要求”
+    // char: 指定NPC（0导师 1师兄 2师姐 3师妹）
+    // love: 如果有 char，则只检查该NPC的最小好感；否则按数组检查（导师|师兄|师姐|师妹）
+    // pre_id: 需要曾经触发过的 event_id
+    // pre_select: 需要曾经选过的 select_id
+    // pre_complete: 1=小论文完成, 2=大论文完成, 3=两者完成
+    function meetConditions(obj) {
+      // 学期/周范围
+      if (obj.season && !isInRange(obj.season, state.season)) return false;
+      if (obj.week && !isInRange(obj.week, state.week)) return false;
+
+      // 属性门槛
+      const needProp = parseArr(obj.pre_property);
+      if (needProp) {
+        for (let i = 0; i < 4; i++) {
+          const req = needProp[i] || 0;
+          if (state.prop[i] < req) return false;
+        }
+      }
+
+      // 资源门槛（按最小值判断）
+      const needRes = parseArr(obj.pre_token);
+      if (needRes) {
+        for (let i = 0; i < 3; i++) {
+          const req = needRes[i] || 0;
+          if (state.res[i] < req) return false;
+        }
+      }
+
+      // 好感门槛
+      if (obj.love !== undefined && obj.love !== null && obj.love !== "") {
+        const c = (obj.char !== undefined && obj.char !== null && obj.char !== "") ? parseInt(obj.char, 10) : null;
+        const needLoveArr = parseArr(obj.love);
+
+        if (c !== null && !Number.isNaN(c)) {
+          // love字段若只有一个数，也允许
+          const req = (needLoveArr && needLoveArr.length > 0) ? (needLoveArr[0] || 0) : (parseInt(obj.love, 10) || 0);
+          if ((state.npc[c] || 0) < req) return false;
+        } else if (needLoveArr) {
+          for (let i = 0; i < 4; i++) {
+            const req = needLoveArr[i] || 0;
+            if (state.npc[i] < req) return false;
+          }
+        }
+      }
+
+      // 前置事件
+      if (obj.pre_id !== undefined && obj.pre_id !== null && obj.pre_id !== "") {
+        const reqEvent = String(obj.pre_id);
+        if (!state.history.triggeredEventIds.has(reqEvent)) return false;
+      }
+
+      // 前置选项
+      if (obj.pre_select !== undefined && obj.pre_select !== null && obj.pre_select !== "") {
+        const reqSel = String(obj.pre_select);
+        if (!state.history.selectedOptionIds.has(reqSel)) return false;
+      }
+
+      // 论文完成门槛
+      if (obj.pre_complete !== undefined && obj.pre_complete !== null && obj.pre_complete !== "") {
+        const pc = parseInt(obj.pre_complete, 10) || 0;
+        const smallDone = state.progress.small >= 100;
+        const bigDone = state.progress.big >= 100;
+        if (pc === 1 && !smallDone) return false;
+        if (pc === 2 && !bigDone) return false;
+        if (pc === 3 && !(smallDone && bigDone)) return false;
+      }
+
+      return true;
+    }
+
+    // -------------------------
+    // 应用效果（兼容你的字段）
+    // -------------------------
+    // 支持：
+    // property / token / love : "a|b|c|d" or "a|b|c"
+    // research: 默认加到小论文
+    // research_small / research_big: 如果你之后加这两列，将分别加到两条进度
+    function applyEffects(obj) {
+      const beforeRes = state.res.slice();
+      const beforeProp = state.prop.slice();
+      const beforeNpc = state.npc.slice();
+      const beforeSmall = state.progress.small;
+      const beforeBig = state.progress.big;
+
+      const dProp = parseArr(obj.property);
+      const dRes = parseArr(obj.token);
+      const dNpc = parseArr(obj.love);
+
+      // 论文进度：优先读 research_small/research_big；否则 research -> 小论文
+      const dSmall = (obj.research_small !== undefined && obj.research_small !== null && obj.research_small !== "")
+        ? (parseInt(obj.research_small, 10) || 0)
+        : (parseInt(obj.research, 10) || 0);
+
+      const dBig = (obj.research_big !== undefined && obj.research_big !== null && obj.research_big !== "")
+        ? (parseInt(obj.research_big, 10) || 0)
+        : 0;
+
+      if (dProp) state.prop = applyPropDelta(state.prop, dProp);
+      if (dRes)  state.res  = applyResDelta(state.res, dRes);
+      if (dNpc)  state.npc  = applyNpcDelta(state.npc, dNpc);
+
+      if (dSmall) state.progress.small = clamp(state.progress.small + dSmall, 0, 100);
+      if (dBig)   state.progress.big   = clamp(state.progress.big + dBig, 0, 100);
+
+      const diffRes = diffArray(beforeRes, state.res);
+      const diffProp = diffArray(beforeProp, state.prop);
+      const diffNpc = diffArray(beforeNpc, state.npc);
+      const diffSmall = state.progress.small - beforeSmall;
+      const diffBig = state.progress.big - beforeBig;
+
+      return {
+        diffRes, diffProp, diffNpc, diffSmall, diffBig,
+        tags: buildDeltaTags(diffRes, diffProp, diffNpc, diffSmall, diffBig)
+      };
+    }
+
+    // -------------------------
+    // UI渲染
+    // -------------------------
+    function render() {
+      document.getElementById("time-display").innerText = `第 ${state.season} 学期 | 第 ${state.week} 周`;
+      document.getElementById("player-name").innerText = state.playerName || "未命名";
+
+      state.npc.forEach((v, i) => {
+        const el = document.getElementById(`npc-${i}`);
+        if (el) el.innerText = Math.round(v);
+      });
+
+      const showJunior = (state.season > 1) || (state.week >= 3);
+      document.getElementById("npc-3-pill").style.display = showJunior ? "inline-flex" : "none";
+
+      // 资源
+      document.getElementById("res-2").innerText = Math.round(state.res[2]);
+
+      document.getElementById("res-text-0").innerText = `(${Math.round(state.res[0])}/100)`;
+      document.getElementById("res-bar-0").style.width = `${clamp(state.res[0],0,100)}%`;
+
+      document.getElementById("res-text-1").innerText = `(${Math.round(state.res[1])}/100)`;
+      document.getElementById("res-bar-1").style.width = `${clamp(state.res[1],0,100)}%`;
+
+      document.getElementById("res-text-2").innerText = `(${Math.round(state.res[2])})`;
+
+      // 属性
+      state.prop.forEach((v, i) => document.getElementById(`prop-${i}`).innerText = Math.round(v));
+
+      // 双论文进度
+      document.getElementById("progress-small-num").innerText = Math.round(state.progress.small);
+      document.getElementById("progress-big-num").innerText = Math.round(state.progress.big);
+
+      const sf = document.getElementById("progress-small-fill");
+      const bf = document.getElementById("progress-big-fill");
+      sf.style.width = `${clamp(state.progress.small,0,100)}%`;
+      bf.style.width = `${clamp(state.progress.big,0,100)}%`;
+      sf.className = "progress-fill" + (state.progress.small >= 100 ? " success" : "");
+      bf.className = "progress-fill" + (state.progress.big >= 100 ? " success" : "");
+
+      // 行动区
+      const az = document.getElementById("actions");
+      az.innerHTML = "";
+
+      if (state.gameOver) {
+        const btn = document.createElement("button");
+        btn.className = "secondary";
+        btn.innerText = "游戏已结束（刷新重开）";
+        btn.onclick = () => location.reload();
+        az.appendChild(btn);
+        return;
+      }
+    
+      function sampleKByWeightNoReplace(list, k, weightKey = "weight") {
+  const pool = list.slice();
+  const picked = [];
+  while (pool.length > 0 && picked.length < k) {
+    const one = pickByWeight(pool, weightKey);
+    picked.push(one);
+    pool.splice(pool.indexOf(one), 1);
+  }
+  return picked;
+}
+
+      // 按触发条件筛选本周可用抉择
+      const available = (gameData.decisions || [])
+        .filter(d => meetConditions(d))
+        .sort((a,b) => (parseInt(a.priority||0)-parseInt(b.priority||0)) || (parseFloat(b.weight||0)-parseFloat(a.weight||0)));
+
+        const all = (gameData.decisions || []).filter(d => meetConditions(d));
+
+// 随机刷新 5 个
+const shown = sampleKByWeightNoReplace(all, 5, "weight");
+
+if (shown.length === 0) {
+  const btn = document.createElement("button");
+  btn.className = "secondary";
+  btn.innerText = "推进至下周";
+  btn.onclick = () => triggerWeeklyEvent();
+  az.appendChild(btn);
+} else {
+  shown.forEach(dec => {
+    const btn = document.createElement("button");
+    btn.innerText = dec.text || `行动 ${dec.behave_id}`;
+    btn.onclick = () => {
+      const r = applyEffects(dec);
+      render();
+      addLog(`你执行了：${dec.text}`, "你做出了选择。", r.tags);
+      showEffectToast(r.tags);
+      triggerWeeklyEvent();
+    };
+    az.appendChild(btn);
+  });
+}
+    }
+
+    // -------------------------
+    // 事件系统：强制优先，否则随机按权重（均会接入触发条件）
+    // -------------------------
+    function toNum(x, def = 0) {
+  const n = parseFloat(x);
+  return Number.isFinite(n) ? n : def;
+}
+
+function pickByWeight(list, weightKey = "weight") {
+  if (!list || list.length === 0) return null;
+  const weights = list.map(e => Math.max(0, toNum(e[weightKey], 1)));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (sum <= 0) return list[Math.floor(Math.random() * list.length)];
+
+  let r = Math.random() * sum;
+  for (let i = 0; i < list.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return list[i];
+  }
+  return list[list.length - 1];
+}
+
+// 强制事件：type = 1，且匹配学期/周
+function pickForcedEvent() {
+  return (gameData.events || []).find(e =>
+    String(e.type) === "1" &&
+    meetConditions(e) &&
+    e.season && e.week
+  ) || null;
+}
+
+// 随机事件：type = 2，按权重
+function pickRandomEvent() {
+  const pool = (gameData.events || [])
+    .filter(e => String(e.type) === "2" && meetConditions(e));
+  return pickByWeight(pool, "weight");
+}
+
+function triggerWeeklyEvent() {
+  if (state._didWeeklyEvent) return;
+  state._didWeeklyEvent = true;
+
+  const forced = pickForcedEvent();
+  if (forced) return showModal(forced);
+
+  const rand = pickRandomEvent();
+  if (rand) return showModal(rand);
+
+  endWeekAndAdvance();
+}
+
+
+    // -------------------------
+    // 弹窗
+    // -------------------------
+    function openModal({ title, content, extraHtml, buttons }) {
+      document.getElementById("modal-overlay").style.display = "flex";
+      document.getElementById("modal-title").innerText = title || "";
+      document.getElementById("modal-content").innerText = content || "";
+      document.getElementById("modal-extra").innerHTML = extraHtml || "";
+
+      const optZone = document.getElementById("modal-options");
+      optZone.innerHTML = "";
+
+      (buttons || []).forEach(btn => {
+        const b = document.createElement("button");
+        b.className = btn.className || "";
+        b.innerText = btn.text || "确认";
+        b.onclick = btn.onClick;
+        optZone.appendChild(b);
+      });
+    }
+
+    function closeModal() {
+      document.getElementById("modal-overlay").style.display = "none";
+      document.getElementById("modal-extra").innerHTML = "";
+    }
+
+    function showModal(ev) {
+      // 记录：触发过该事件
+      if (ev.event_id !== undefined && ev.event_id !== null && ev.event_id !== "") {
+        state.history.triggeredEventIds.add(String(ev.event_id));
+      }
+
+      const opts = (gameData.options || [])
+        .filter(o => String(o.pre_id) === String(ev.event_id))
+        .filter(o => meetConditions(o)); // 选项也允许有触发条件
+
+      if (opts.length > 0) {
+        openModal({
+          title: ev.title || "突发事件",
+          content: ev.key1 || "",
+          buttons: opts.map(o => ({
+            text: o.text || "选择",
+            onClick: () => {
+              // 记录：选过该选项
+              if (o.select_id !== undefined && o.select_id !== null && o.select_id !== "") {
+                state.history.selectedOptionIds.add(String(o.select_id));
+              }
+
+              const resultText = o.result ? `结果：${o.result}` : "你做出了决定。";
+              const r = applyEffects(o);
+              render();
+              addLog(`事件选择：${o.text}`, resultText, r.tags);
+              showEffectToast(r.tags);
+
+              closeModal();
+              endWeekAndAdvance();
+            }
+          }))
+        });
+      } else {
+        // 结果类事件（事件自身可能带效果）
+        openModal({
+          title: ev.title || "突发事件",
+          content: ev.key1 || "",
+          buttons: [{
+            text: "确认",
+            onClick: () => {
+              const r = applyEffects(ev);
+              render();
+              addLog(`事件：${ev.title || "突发事件"}`, ev.key1 || "", r.tags);
+              showEffectToast(r.tags);
+
+              closeModal();
+              endWeekAndAdvance();
+            }
+          }]
+        });
+      }
+    }
+
+    // -------------------------
+    // 周结算 & 推进（基础版）
+    // -------------------------
+    function endWeekAndAdvance() {
+      if (state.gameOver) return;
+
+      // 周结算前快照
+      const beforeRes = state.res.slice();
+
+      // 每周自动变化
+      state.res[2] = Math.max(0, state.res[2] - 10);    // 经济-10
+
+      // S5/S6压力规则（基于“论文未完成”）
+      const anyNotDone = !(state.progress.small >= 100 && state.progress.big >= 100);
+      if (state.season >= 6 && anyNotDone) state.res[1] = clamp(state.res[1] + 10, 0, 100);
+      else if (state.season >= 5 && anyNotDone) state.res[1] = clamp(state.res[1] + 5, 0, 100);
+
+      const oldSeason = state.season, oldWeek = state.week;
+
+      // 推进时间
+      state.week++;
+      if (state.week > 20) {
+        state.week = 1;
+        state.season++;
+        state.res[0] = clamp(state.res[0] + 20, 0, 100);
+
+        // 学期结算（按你策划案）
+        state.res[0] = clamp(state.res[0] + 20, 0, 100); // 体力+20
+        state.res[2] = Math.max(0, state.res[2] + 100);  // 经济+100
+        state.res[1] = clamp(state.res[1] + 10, 0, 100); // 压力+10
+
+        addLog(`学期结束：S${oldSeason} 总结`, "你完成了一学期的研究生活。导师找了全员开会。", []);
+        doSemesterSummary(oldSeason);
+      }
+
+      // 每周事件重置
+      state._didWeeklyEvent = false;
+
+      render();
+      showWeekToast();
+
+      // 周结算log
+      const diffRes = diffArray(beforeRes, state.res);
+      const tags = buildDeltaTags(diffRes, [0,0,0,0], [0,0,0,0], 0, 0);
+      addLog(`周结算完成（S${oldSeason}W${oldWeek} → S${state.season}W${state.week}）`, "每周自动变化已结算。", tags);
+
+      checkGameOver();
+    }
+
+    // -------------------------
+    // 结局判断
+    // -------------------------
+    function endGame(title, desc) {
+      state.gameOver = true;
+      render();
+      addLog(title, desc, []);
+      openModal({
+        title,
+        content: desc,
+        buttons: [{
+          text: "刷新重开",
+          className: "secondary",
+          onClick: () => location.reload()
+        }]
+      });
+    }
+
+    function checkGameOver() {
+      // 强制结局
+      if (state.res[0] <= 0) return endGame("强制结局：体力归零", "你倒下了。建议：休息、规律作息、别硬扛。");
+      if (state.res[1] >= 100) return endGame("强制结局：压力爆表", "你崩溃了。建议：拆解任务、寻求支持、建立缓冲。");
+      if (state.res[2] <= 0) return endGame("强制结局：经济见底", "你吃不起饭了。建议：申请奖学金/兼职/降低开支。");
+
+      // 提前毕业：小论文+大论文都完成
+      if (state.progress.small >= 100 && state.progress.big >= 100) {
+        return endGame("恭喜毕业！", "你完成了小论文与大论文，顺利毕业。研究生活告一段落。");
+      }
+
+      // 到 S6W20 末尾仍未完成：游戏结束（失败/普通结局）
+      if (state.season > 6 || (state.season === 6 && state.week > 20)) {
+        return endGame("结局：时间到", "三年期限已到，但你未能完成毕业要求。也许下一次会更好。");
+      }
+    }
+
+    // -------------------------
+    // 开局：取名 + 随机属性（单项≤20，总和≤60）
+    // -------------------------
+    function randomStartProps() {
+      // 生成4个0~20整数，总和<=60
+      // 方法：先随机4个0~20，如果>60就按比例缩放再随机补差（简单且稳定）
+      let arr = Array.from({length:4}, () => Math.floor(Math.random()*21));
+      let sum = arr.reduce((a,b)=>a+b,0);
+      if (sum <= 60) return arr;
+
+      // 缩放
+      const scale = 60 / sum;
+      arr = arr.map(v => Math.min(20, Math.floor(v * scale)));
+      sum = arr.reduce((a,b)=>a+b,0);
+
+      // 剩余点数随机分配（不超过20）
+      let remain = 60 - sum;
+      while (remain > 0) {
+        const i = Math.floor(Math.random()*4);
+        if (arr[i] < 20) { arr[i]++; remain--; }
+        else {
+          // 全满也跳出
+          if (arr.every(x=>x>=20)) break;
+        }
+      }
+      return arr;
+    }
+
+    function showStartModal() {
+      openModal({
+        title: "开始游戏：给自己取个名字",
+        content: "你将作为新加入研究室的研究生，在 6 个学期内平衡生活/学习/人际，完成小论文与大论文并毕业。",
+        extraHtml: `<input id="name-input" class="input" placeholder="请输入名字（例如：小王）" maxlength="12" />`,
+        buttons: [{
+          text: "开始研究生活",
+          className: "secondary",
+          onClick: () => {
+            const v = (document.getElementById("name-input").value || "").trim();
+            state.playerName = v || "无名研究生";
+
+            // 随机基础属性
+            state.prop = randomStartProps();
+
+            closeModal();
+            addLog("研究生生涯开启...", `欢迎你，${state.playerName}。你的基础属性已随机分配。`, [
+              buildTag(`脑力+${state.prop[0]}`, state.prop[0]),
+              buildTag(`心智+${state.prop[1]}`, state.prop[1]),
+              buildTag(`体魄+${state.prop[2]}`, state.prop[2]),
+              buildTag(`情商+${state.prop[3]}`, state.prop[3]),
+            ]);
+
+            render();
+
+            // 开局若 S1W1 存在强制事件，直接触发（也会走条件系统）
+            const forced = pickForcedEvent();
+            if (forced) {
+              state._didWeeklyEvent = true;
+              showModal(forced);
+            }
+          }
+        },{
+          text: "我想随机改个名",
+          className: "ghost",
+          onClick: () => {
+            const pool = ["小林","阿强","小李","小周","小陈","小赵","阿明","阿杰"];
+            const n = pool[Math.floor(Math.random()*pool.length)] + Math.floor(Math.random()*100);
+            document.getElementById("name-input").value = n;
+          }
+        }]
+      });
+    }
+
+    // -------------------------
+    // 初始化加载
+    // -------------------------
+    fetch("./game_config.json")
+      .then(r => r.json())
+      .then(data => {
+        gameData = data;
+
+        // 初始先渲染（但未开始）
+        render();
+        showStartModal();
+      })
+      .catch(err => {
+        addLog("配置加载失败", String(err), []);
+      });
+  </script>
+</body>
+</html>

@@ -1,0 +1,495 @@
+{
+  "decisions": [
+    {
+      "behave_id": "1",
+      "weight": "1",
+      "season": "1|4",
+      "week": "1|20",
+      "text": "看看论文",
+      "property": "2|0|0|0",
+      "token": "-5|0|0",
+      "research": "2"
+    },
+    {
+      "behave_id": "2",
+      "weight": "2",
+      "season": "1|4",
+      "week": "1|20",
+      "text": "做实验",
+      "property": "1|0|0|0",
+      "token": "-5|0|0",
+      "research": "3"
+    },
+    {
+      "behave_id": "3",
+      "weight": "3",
+      "season": "1|4",
+      "week": "1|20",
+      "text": "找导儿汇报进度",
+      "token": "-5|5|0",
+      "love": "5|0|0",
+      "research": "1"
+    },
+    {
+      "behave_id": "4",
+      "weight": "3",
+      "season": "1|4",
+      "week": "1|20",
+      "text": "刷手机",
+      "property": "0|1|0|1",
+      "token": "5|-5|0",
+      "research": "-1"
+    },
+    {
+      "behave_id": "5",
+      "weight": "1",
+      "season": "1|4",
+      "week": "1|20",
+      "pre_property": "60|0|0|0",
+      "text": "爆肝论文",
+      "token": "-10|10|0",
+      "research": "10"
+    },
+    {
+      "behave_id": "6",
+      "weight": "1",
+      "season": "1|4",
+      "week": "1|20",
+      "pre_token": "0|0|0|100",
+      "text": "去健身",
+      "property": "0|0|2|0",
+      "token": "-5|-5|-5"
+    },
+    {
+      "behave_id": "7",
+      "weight": "1",
+      "season": "1|6",
+      "week": "1|20",
+      "text": "爆睡",
+      "token": "10|0|-5"
+    }
+  ],
+  "events": [
+    {
+      "event_id": "event_id",
+      "type": "type",
+      "weight": "weight",
+      "pre_id": "pre_id",
+      "pre_select": "pre_select",
+      "pre_property": "pre_property",
+      "pre_token": "pre_token",
+      "season": "season",
+      "week": "week",
+      "char": "char",
+      "love": "love",
+      "title": "title",
+      "key1": "key1",
+      "select_id": "select_id",
+      "property": "property",
+      "token": "token",
+      "love_1": "love",
+      "research": "research"
+    },
+    {
+      "event_id": "Z001",
+      "__EMPTY": "开学见面",
+      "type": 1,
+      "weight": 1,
+      "season": "1|1",
+      "week": "1|1",
+      "title": "开学见面",
+      "key1": "今天开学第一天，你和另一位研一新生A去办公室拜见导师，你选择，",
+      "select_id": "A1|A2|A3"
+    },
+    {
+      "event_id": "Z002",
+      "__EMPTY": "组会1",
+      "type": 1,
+      "weight": 1,
+      "season": "1|1",
+      "week": "1|2",
+      "title": "组会1",
+      "key1": "导师让新生做文献报告",
+      "select_id": "A4|A5|A6"
+    },
+    {
+      "event_id": "Z003",
+      "__EMPTY": "组会2",
+      "type": 2,
+      "weight": 1,
+      "season": "1|2",
+      "week": "1|20",
+      "title": "组会2",
+      "key1": "研二师姐因为数据不佳，被导师骂哭",
+      "select_id": "A7|A8|A9"
+    },
+    {
+      "event_id": "Z004",
+      "__EMPTY": "微信1",
+      "type": 2,
+      "weight": 1,
+      "season": "1|2",
+      "week": "1|20",
+      "title": "微信1",
+      "key1": "导师看微信公众号产生了新的idea，据说能发顶刊，让你着手研究一下",
+      "select_id": "A10|A11|A12"
+    },
+    {
+      "event_id": "Z005",
+      "__EMPTY": "横向1",
+      "type": 2,
+      "weight": 1,
+      "season": "1|3",
+      "week": "1|20",
+      "title": "横向1",
+      "key1": "导师接了一个横向，需要你暂停自己的实验半年去做甲方的需求",
+      "select_id": "A13|A14|A15"
+    },
+    {
+      "event_id": "Z006",
+      "__EMPTY": "私活1",
+      "type": 2,
+      "weight": 1,
+      "season": "1|6",
+      "week": "1|10",
+      "title": "私活1",
+      "key1": "导师让你帮他接送小孩上学",
+      "select_id": "A16|A17|A18"
+    },
+    {
+      "event_id": "Z007",
+      "__EMPTY": "研究瓶颈1",
+      "type": 2,
+      "weight": 1,
+      "season": "1|5",
+      "week": "1|20",
+      "title": "研究瓶颈1",
+      "key1": "你的研究课题遇到了瓶颈",
+      "select_id": "A19|A20|A21"
+    },
+    {
+      "event_id": "Z008",
+      "__EMPTY": "研究瓶颈2",
+      "type": 2,
+      "weight": 1,
+      "season": "1|5",
+      "week": "1|20",
+      "title": "研究瓶颈2",
+      "key1": "你无法复现毕业师兄的论文",
+      "select_id": "A22|A23|A24"
+    },
+    {
+      "event_id": "Z009",
+      "__EMPTY": "研究瓶颈3",
+      "type": 2,
+      "weight": 1,
+      "season": "1|5",
+      "week": "1|20",
+      "title": "研究瓶颈3",
+      "key1": "你的数据一只很诡异",
+      "select_id": "A25|A26|A27"
+    },
+    {
+      "event_id": "Z010",
+      "__EMPTY": "突发状况1",
+      "type": 2,
+      "weight": 1,
+      "season": "1|5",
+      "week": "1|20",
+      "title": "突发状况1",
+      "key1": "昂贵的仪器在你手里坏了",
+      "select_id": "A28|A29|A30"
+    }
+  ],
+  "options": [
+    {
+      "select_id": "A1",
+      "pre_id": "Z001",
+      "text": "“我计划半年发核心”",
+      "result": "同门投来了一言难尽的目光。",
+      "token": "0|3|0",
+      "love": "1|0|0|0"
+    },
+    {
+      "select_id": "A2",
+      "pre_id": "Z001",
+      "text": "“导儿是这个领域的大牛，我一定好好跟着您干”",
+      "result": "导师投来了欣赏的目光。",
+      "token": "0|3|0",
+      "love": "2|0|0|0"
+    },
+    {
+      "select_id": "A3",
+      "pre_id": "Z001",
+      "text": "“咱们双休吗？”",
+      "result": "同门投来了欣赏的目光。",
+      "property": "0|2|0|0",
+      "token": "0|0|0",
+      "love": "-2|0|0|0"
+    },
+    {
+      "select_id": "A4",
+      "pre_id": "Z002",
+      "text": "做5页意思一下",
+      "result": "导师暗示你可以更努力一点。",
+      "property": "0|0|0|2",
+      "token": "-3|0|0",
+      "love": "-4|1|1|0",
+      "research": "1"
+    },
+    {
+      "select_id": "A5",
+      "pre_id": "Z002",
+      "text": "认真做10页",
+      "result": "无事发生",
+      "property": "1|0|0|1",
+      "token": "-5|2|0",
+      "love": "0|0|0|0",
+      "research": "2"
+    },
+    {
+      "select_id": "A6",
+      "pre_id": "Z002",
+      "text": "做20页卷死他们",
+      "result": "同门投来了鄙夷的目光。",
+      "property": "2|0|0|0",
+      "token": "-10|3|0",
+      "love": "4|-2|-2|0",
+      "research": "3"
+    },
+    {
+      "select_id": "A7",
+      "pre_id": "Z003",
+      "text": "私下安慰师姐",
+      "result": "你给师姐买了一杯蜜雪冰城，她感激教你数据处理软件",
+      "property": "1|0|0|2",
+      "token": "0|0|-10",
+      "love": "0|0|2|0"
+    },
+    {
+      "select_id": "A8",
+      "pre_id": "Z003",
+      "text": "帮师姐说好话",
+      "result": "你也被骂了",
+      "property": "0|0|0|1",
+      "token": "0|3|0",
+      "love": "-1|0|4|0"
+    },
+    {
+      "select_id": "A9",
+      "pre_id": "Z003",
+      "text": "帮师姐做数据",
+      "result": "你毁了师姐下周汇报的数据",
+      "property": "1|0|0|0",
+      "token": "0|3|0",
+      "love": "0|0|-2|0"
+    },
+    {
+      "select_id": "A10",
+      "pre_id": "Z004",
+      "text": "认真准备研究研究计划，购买材料，着手实验",
+      "result": "三个月后，你的实验走入死胡同，导师再组会上批评你没有做好调研，浪费经费",
+      "property": "4|2|0|0",
+      "token": "-20|10|0",
+      "love": "-5|0|0|0"
+    },
+    {
+      "select_id": "A11",
+      "pre_id": "Z004",
+      "text": "一拖再拖，直到导师忘记这个idea",
+      "property": "0|1|0|1",
+      "token": "0|0|0"
+    },
+    {
+      "select_id": "A12",
+      "pre_id": "Z004",
+      "text": "力荐同届，“某某之前做过相关的方向，要不让他试试？”",
+      "result": "事后遇到他，你忘不了他忧郁的眼神",
+      "property": "0|0|0|2",
+      "token": "0|0|0",
+      "love": "1|-2|-2|0"
+    },
+    {
+      "select_id": "A13",
+      "pre_id": "Z005",
+      "text": "拒绝，“不辅导我就算了，还要我帮你干活？做梦吧老登。”",
+      "result": "你看起来不是很想毕业",
+      "property": "0|4|0|0",
+      "token": "0|15|0",
+      "love": "-10|2|2|0"
+    },
+    {
+      "select_id": "A14",
+      "pre_id": "Z005",
+      "text": "表明担忧",
+      "result": "得到导师的回复和500块劳务费。“知道你辛苦，老师不会亏待你的。公司那边不急，你可以一遍做自己的实验，一遍做需求，按期完成就行。”",
+      "property": "1|1|1|1",
+      "token": "-10|3|10",
+      "love": "5|0|0|0"
+    },
+    {
+      "select_id": "A15",
+      "pre_id": "Z005",
+      "text": "喜笑颜开接受。“这是导儿在锻炼我”",
+      "result": "因为自己课题进度落后，在组会被导师批评",
+      "property": "0|2|0|0",
+      "token": "-10|5|0",
+      "love": "-2|0|0|0"
+    },
+    {
+      "select_id": "A15",
+      "pre_id": "Z006",
+      "text": "答应，顺手的事",
+      "result": "遛太子如遛比格。",
+      "property": "0|0|1|1",
+      "token": "-5|3|0",
+      "love": "3|0|0|0"
+    },
+    {
+      "select_id": "A17",
+      "pre_id": "Z006",
+      "text": "答应，导师恩重如山",
+      "result": "遛太子如遛比格。",
+      "property": "0|0|2|2",
+      "token": "-10|5|0",
+      "love": "5|0|0|0"
+    },
+    {
+      "select_id": "A18",
+      "pre_id": "Z006",
+      "text": "拒绝，又不是我生的",
+      "result": "获得导师的不满，“那你去把这几十个反应条件摸一下吧。”",
+      "property": "0|4|0|0",
+      "token": "0|-3|0",
+      "love": "-5|0|0|0"
+    },
+    {
+      "select_id": "A19",
+      "pre_id": "Z007",
+      "text": "问导师",
+      "result": "得到回复“你是这个领域的专家，要学会自己解决问题。我读书的时候，都是没有人可以问的。”无法度过瓶颈",
+      "property": "1|0|0|0",
+      "token": "-5|5|-5",
+      "research": "1"
+    },
+    {
+      "select_id": "A20",
+      "pre_id": "Z007",
+      "text": "问师姐",
+      "result": "勤奋度或好感够高，可以触发师姐的小诀窍，度过瓶颈",
+      "property": "0|0|0|1",
+      "token": "-5|5|-5",
+      "love": "0|0|2|0",
+      "research": "2"
+    },
+    {
+      "select_id": "A21",
+      "pre_id": "Z007",
+      "text": "查资料",
+      "result": "文献数据可能是优化的，但你的真诚打动上天，度过瓶颈（勤奋度高）",
+      "property": "2|1|2|0",
+      "token": "-10|0|-5",
+      "research": "3"
+    },
+    {
+      "select_id": "A22",
+      "pre_id": "Z008",
+      "text": "问毕业师兄",
+      "result": "师兄求你放过他。你决定也放过自己，度过瓶颈",
+      "property": "0|2|0|2",
+      "token": "-5|-5|5",
+      "love": "0|0|0|0",
+      "research": "2"
+    },
+    {
+      "select_id": "A23",
+      "pre_id": "Z008",
+      "text": "问研三师兄",
+      "result": "师兄告诉你不要让实验数据影响你的结论，度过瓶颈",
+      "property": "1|2|1|0",
+      "token": "-5|-5|0",
+      "love": "0|2|0|0",
+      "research": "3"
+    },
+    {
+      "select_id": "A24",
+      "pre_id": "Z008",
+      "text": "告诉导师师兄数据造假",
+      "result": "你被踢出实验室群聊",
+      "property": "0|3|0|0",
+      "token": "0|10|0",
+      "love": "0|-5|-5|0"
+    },
+    {
+      "select_id": "A25",
+      "pre_id": "Z009",
+      "text": "问师兄",
+      "result": "师兄让你别影响他上分"
+    },
+    {
+      "select_id": "A26",
+      "pre_id": "Z009",
+      "text": "查文献",
+      "result": "文献数据可能是优化的，但你的真诚打动上天，度过瓶颈",
+      "token": "-10|-3|0",
+      "research": "2"
+    },
+    {
+      "select_id": "A27",
+      "pre_id": "Z009",
+      "text": "对着仪器拜一拜",
+      "result": "你得到了入学以来最完美的数据",
+      "token": "-10|-3|0",
+      "research": "5"
+    },
+    {
+      "select_id": "A28",
+      "pre_id": "Z010",
+      "text": "自掏腰包请工程师来修",
+      "result": "经济清零",
+      "property": "0|0|0|5",
+      "token": "0|0|-50"
+    },
+    {
+      "select_id": "A29",
+      "pre_id": "Z010",
+      "text": "尝试自己修",
+      "result": "修好",
+      "property": "2|0|3|0",
+      "token": "-10|5|-10"
+    },
+    {
+      "select_id": "A30",
+      "pre_id": "Z010",
+      "text": "向导师坦白",
+      "result": "被臭骂一顿",
+      "property": "0|4|0|0",
+      "token": "0|10|0",
+      "love": "-5|0|0|0"
+    }
+  ],
+  "semester": [
+    {
+      "research": "0|10",
+      "text": "“这个学期你在科研上的投入明显不够。研究不是靠最后突击的，希望你下学期尽快进入状态，不要把时间都浪费在无关的事情上。”"
+    },
+    {
+      "research": "10|30",
+      "property": "1|2|2|1",
+      "text": "“你这个学期开始有一些进展，但整体节奏还是偏慢。科研需要持续投入，而不是零散地做，希望你下学期能更有规划一些。”",
+      "money": 50
+    },
+    {
+      "research": "30|50",
+      "property": "2|1|1|1",
+      "text": "“从进度来看，你这个学期的科研工作是比较扎实的，整体符合预期。继续保持现在的节奏，把基础打牢，后面推进会更顺利。”",
+      "money": 100
+    },
+    {
+      "research": "50|100",
+      "property": "5|0|0|0",
+      "text": "“这个学期你的科研推进得很好，说明你已经逐渐掌握了研究的方法。希望你不要松懈，尽快把成果整理出来，争取在下一阶段有所突破。”",
+      "money": 200
+    }
+  ]
+}
