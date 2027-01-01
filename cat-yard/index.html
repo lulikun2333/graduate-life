@@ -504,6 +504,8 @@ function chapters(a){
 }
 // All columns are percentages at the time of an event. Rendering never rerolls a choice.
 const temperament=a=>cats[a.i][4]<20?0:cats[a.i][4]<60?1:2
+const liftTrust=a=>[20,30,40][temperament(a)]
+const canLift=a=>!a.mad&&(a.love||0)>=liftTrust(a)
 const newcomer=(a,now)=>a.joinedAt!=null&&now-a.joinedAt>=0&&now-a.joinedAt<86400000
 function roll(weights,random=Math.random){
  let d=random()*100
@@ -1143,7 +1145,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{}){
    if(!agents[k]){
     const [X,Y]=initialSpot(k,zone,count)
     const p=agents[k]={a,k,x:a.spot?.x??X+residentPlot(s,k)*size,y:a.spot?.y??Y,dir:k%2?-1:1,cool:0,z:scale}
-    rest(p,1.6+random()*3.2,k%2?'listen':'blink')
+    const wait=location.hash==='#lift';rest(p,wait?22:1.6+random()*3.2,k%2?'listen':'blink');if(wait)p.cool=elapsed+22
    }
    const p=agents[k]
    p.scale=scale
@@ -1759,6 +1761,52 @@ function gift(s,a,channel='play'){
  if(s.keys.includes(k)){s.bag[2]=(s.bag[2]||0)+1;return clues[k]+'（重复换罐头）'}
  s.keys.push(k);return clues[k]
 }
+// Audio choices are transient. Never consume the game RNG or mutate a cat's save.
+const voiceBook={
+ hiss:['哈气','hiss',.42,['hiss','spit','guard','grrh'],['张嘴哈气','受惊短哈','压耳长哈','先低吼，再哈气']],
+ wary:['低声警告','angry',.37,['grumble','growl'],['别靠太近','护住地盘']],
+ small:['奶声喵','wave',.40,['mip','tiny','kitten'],['探出头','小声喊你','拖长尾音']],
+ soft:['轻声回应','blink',.45,['soft','longmeow','hello'],['轻轻应一声','伸个懒腰','睡醒啦']],
+ hello:['打招呼','listen',.43,['question','bright','short','call'],['歪头问好','清脆短喵','迎上来','隔院喊你']],
+ trill:['咕噜颤音','rub',.45,['mrrp','prrt','trill'],['蹭蹭手心','尾音上扬','短短一颤']],
+ hunting:['盯上玩具','ball',.42,['chatter','chase'],['盯着小虫','准备扑啦']],
+ purr:['呼噜噜','knead',.37,['warm','rumble','purr'],['挠挠下巴','踩着软垫','窝在身边']]
+}
+function vocalCue(a,mode,item,flair){
+ if(mode==='哈气')return 'hiss'
+ if(mode==='侧身躲开')return flair==='回头偷看'||a.strokes>=3?'wary':null
+ if(item===2)return 'tin'
+ if(item===14)return a.hp<60?'small':'soft'
+ if(item===fortuneCookie)return 'purr'
+ if(mode==='磨爪')return 'scratch'
+ if(['萤火虫','扑蝶','逗猫棒'].includes(mode))return 'hunting'
+ if(['踩奶','挠下巴','打盹'].includes(mode))return 'purr'
+ if(['纸团','击掌','玩球'].includes(mode))return 'trill'
+ if(['摇铃','泡泡','竖耳'].includes(mode))return 'small'
+ if(['翻滚','伸懒腰'].includes(mode))return 'soft'
+ if(mode==='慢眨眼')return flair==='歪头眨眼'?'trill':null
+ if(mode==='蹭手'){
+  if(a.hp<=40)return 'small'
+  if(a.love>=40)return flair==='顶手心'?'trill':'purr'
+  return temperament(a)===0?'trill':temperament(a)===2?'soft':'hello'
+ }
+ return null
+}
+function makeVoicePicker(){
+ const cursor=new Map(),last=new Map()
+ return (group,a,flair)=>{
+  const all=voiceBook[group][3],i=a?.i??0
+  // New or startled cats spit briefly. A warning can run into a low growl.
+  const intense=group==='hiss'&&(a?.mad||a?.strokes>=3||flair==='压耳警告')
+  const bank=group==='hiss'?intense?all.slice(2):all.slice(0,2):all
+  const key=i+'/'+group+(intense?'+':'')
+  let next=cursor.get(key)??(i%bank.length)
+  if(bank[next]===last.get(group))next=(next+1)%bank.length
+  cursor.set(key,(next+1)%bank.length)
+  last.set(group,bank[next])
+  return bank[next]
+ }
+}
 module.exports=function start(canvas,w,h,d,wx){
 let c=canvas.getContext('2d');const W=390,H=Math.max(820,h*390/w),U=(H-780)/2,api=wx||null
 canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)
@@ -1767,6 +1815,8 @@ window.addEventListener('hashchange',()=>location.reload())
 if(!location.hash)history.replaceState(null,'','#rescue')
 let firstVisit=!location.hash
 try{if(firstVisit&&localStorage.getItem('cat-yard/'+'friends-rescue-2'))firstVisit=false}catch(e){}
+const voiceDemo=location.hash==='#voices'
+const liftDemo=voiceDemo||location.hash==='#lift'
 const orchardDemo=location.hash==='#orchard'
 const notesDemo=location.hash==='#notes'
 const pawsDemo=location.hash==='#paws'||notesDemo
@@ -1780,7 +1830,7 @@ const rescueTrial=rescueDesk||location.hash==='#rescue'
 const paperTrial=location.hash==='#paper',grapeTrial=location.hash==='#grape'
 const yardTrial=paperTrial||grapeTrial||location.hash==='#courtyard',remodel=yardTrial||location.hash==='#renovate',yardMode=location.hash==='#neighbors',introMode=location.hash==='#sunrise',castMode=location.hash==='#cast',mergeMode=location.hash==='#merge',guideMode=rescueTrial||introMode||firstVisit||location.hash==='#learn'||location.hash==='#homecoming',storyMode=guideMode||location.hash==='#story',saveKey=collectorDemo?'collector-1':orchardDemo?'orchard-2':pawsDemo?'paws-1':nestDemo?'nest-1':styleDemo?'order-study-1':lessonMode?'desk-2':benchMode?'desk-1':rescueTrial?'rescue-1':paperTrial?'paper-1':grapeTrial?'grape-1':yardTrial?'courtyard-1':remodel?'renovate-1':yardMode?'neighbors-1':introMode?'sunrise-1':castMode?'cast-1':firstVisit||location.hash==='#homecoming'?'return-1':mergeMode?'workbench-rescue-1':guideMode?'guide-rescue-1':storyMode?'story-rescue-2':'friends-rescue-2'
 let s
-if(!notesDemo)try{s=JSON.parse(localStorage.getItem('cat-yard/'+saveKey))}catch(e){}
+if(!notesDemo&&!liftDemo)try{s=JSON.parse(localStorage.getItem('cat-yard/'+saveKey))}catch(e){}
 if(!s){
  s=fresh()
  if(!storyMode){
@@ -1820,6 +1870,11 @@ if(!s){
     tidy(s,-1,0);tidy(s,-1,1)
     s.home.forEach((a,k)=>a.spot={x:-390+(k?267:114),y:k?581:449})
    }
+  }
+  if(liftDemo){
+   s.home=s.home.slice(0,2);s.keeperName='夏天';s.keys=[2]
+   Object.assign(s.home[0],{love:8,spot:{x:108,y:458}})
+   Object.assign(s.home[1],{love:62,spot:{x:272,y:570},played:true,hp:92})
   }
   if(nestDemo){
    // A private sample page. The live and WeChat saves never receive sample entries.
@@ -1880,12 +1935,13 @@ if(s.roomKey===undefined){
 migrateWalk(s)
 migrateTrees(s)
 if(s.intro){refresh(s);lesson(s)}
-function save(){if(!notesDemo)try{localStorage.setItem('cat-yard/'+saveKey,JSON.stringify(s))}catch(e){}}
+function save(){if(!notesDemo&&!liftDemo)try{localStorage.setItem('cat-yard/'+saveKey,JSON.stringify(s))}catch(e){}}
 const ink='#68483e',milk='#fffaf1',peach='#f9e5d9',red='#e88770',mint='#85bdb0',gold='#ffcf75'
 let t=0,buttons=[],page=castMode?3:(mergeMode||benchMode||styleDemo||rescueDesk&&s.intro&&!s.reunion&&!ready(s)&&!s.deedPending)?1:0,modal='',id=0,book=0,scene=0,selected=-1,toast='',until=0,act='',since=-9,px=195,py=455,down=null,drag=false,focus=-1
 if(ready(s))modal="handover"
 let notePage=0,askReader=notesDemo
 if(notesDemo)modal='notes'
+if(voiceDemo)modal='voices'
 function sampleNotes(){
  if(askReader){
   askReader=false
@@ -2854,7 +2910,8 @@ function makeTurntable(){
   if(!r&&key===last)return image
   last=r?'':key
   const pose=mats.slice(f*156,f*156+156)
-  if(r?.landing!=null)landPose(pose,r.landing)
+  if(r?.squirm!=null)squirmPose(pose,r.squirm)
+  else if(r?.landing!=null)landPose(pose,r.landing)
   else if(r)aimMatrices(pose,r)
   if(r?.meal)mealBones(pose,r)
   const plant=Math.min(1,Math.max(0,1-(1-pose[154])/.19))
@@ -2961,6 +3018,51 @@ function drawTurntable(i,x,y,z,name,q,r){
  pet.jaw=[x+img.jaw[0]*49*z,y-z*56+img.jaw[1]*49*z]
  pet.surface=img;pet.bounds=[x-width/2,y-z*56-height/2,width,height]
 }
+// A held cat braces, twists the spine and pedals with its hind paws. Bone
+// pivots stay in model space so the four paws retain their skin weights.
+function squirmPose(pose,q){
+ const S=smoothStep,effort=S(q/.24)*(1-S((q-.58)/.29))
+ const bounce=Math.sin(Math.PI*S((q-.79)/.21))
+ const phase=2*Math.PI*(q*2.35+.16*q*q),wave=Math.sin(phase)*effort
+ const counter=Math.sin(phase-.72)*effort
+ const lift=S(q/.18)*(1-S((q-.63)/.16))
+ function rotate(bone,a,b,ca,cb,r){
+  const A=bone*12+a*4,B=bone*12+b*4,c=Math.cos(r),s=Math.sin(r)
+  for(let j=0;j<4;j++){
+   const u=pose[A+j]-(j===3?ca:0),v=pose[B+j]-(j===3?cb:0)
+   pose[A+j]=u*c-v*s+(j===3?ca:0)
+   pose[B+j]=s*u+v*c+(j===3?cb:0)
+  }
+ }
+ // Fold the ears, then aim the whole head including eyes, patches and whiskers.
+ for(const j of [6,7])rotate(j,1,2,j===6?.56:-.56,1.78,(j===6?-.54:.54)*effort)
+ aimMatrices(pose,{source:{},strength:1,head:-.25*wave+.20*lift,pitch:.125*lift+.08*wave+.12*bounce,tilt:.18*counter})
+ for(const b of [2,5,6,7])pose[12*b+11]-=.145*bounce
+ for(let j=60;j<72;j+=4){
+  const blink=.79*Math.max(.95*bounce,effort*(.5-.5*Math.cos(phase)))
+  pose[j+3]+=pose[j+2]*blink*1.158;pose[j+2]*=1-blink
+ }
+ rotate(1,0,1,0,0,.16*counter)
+ pose[23]+=.07*lift-.11*bounce
+ for(const [j,side] of [[8,1],[9,-1],[10,-1],[11,1],[12,-1]]){
+  const front=j>=10
+  const kick=Math.sin(phase*1.42+(front?0:1.28))*side*effort
+  rotate(j,0,2,front?.75:-.89,.73,(front?.20:-.29)*kick+(front?.11:-.04)*lift)
+  pose[12*j+11]+=.105*lift+.15*Math.max(kick,0)-.065*S((q-.51)/.09)*(1-S((q-.69)/.1))
+ }
+ for(const j of [3,4]){
+  rotate(j,1,2,0,1.06,-.39*counter)
+  rotate(j,0,2,-1.27,1.06,.18*wave)
+ }
+}
+function drawSquirm(a,x,y,z,dir,q,twist){
+ if(!previewImage)previewImage=makeTurntable()
+ const img=previewImage(a.i,0,-.19*twist,{squirm:q,strength:0,ex:0,ey:0})
+ local(x,y-56*z,z,()=>{
+  c.scale(dir,1)
+  c.drawImage(img,-111.72,-97.02,223.44,194.04)
+ },-.132*dir*twist)
+}
 function turnInput(kind){
  if(!kind&&active>=0&&!entry&&!modal&&!page&&pet?.bounds){
   const [x,y,w,h]=pet.bounds
@@ -2984,7 +3086,7 @@ function turnInput(kind){
 }
 
 // Decoded greyscale values contain material and lighting from the 3D rig.
-const skins=[
+const coatColors=[
  'ffbb61 fffaf0 e47d32 fa9981 743f23',
  'fff5e3 fffff9 fff5e3 ffaaa0 684238 ed9a46 d87b37',
  '666073 fff8e8 666073 ee9990 281d32',
@@ -3005,7 +3107,8 @@ const skins=[
  'eaa155 fffbf0 b87337 ee9183 643526 866154 744930',
  '97a1ad eeeff5 657282 fba298 38313e 655a56 4e4742',
  'fff4d3 fffff7 fff4d3 f59082 764331 f6b04a ed8a35'
-].map(txt=>{
+]
+const skins=coatColors.map(txt=>{
  const cl=txt.split(' ').map(h=>parseInt(h,16));cl[5]??=cl[0];cl[6]??=cl[2]
  return Uint32Array.from({length:256},(_,j)=>{
  if(!j)return 0
@@ -3290,10 +3393,10 @@ const colony=makeColony(s,Math.random,view,(tree,level)=>{
  if(!modal&&!page&&active<0&&Math.abs(tree.zone*span-camera)<span*.67)sound(level?'tap':'merge')
 })
 let lastCall=-10
-let carry=null,landing=null,locations=[]
+let carry=null,wriggle=null,landing=null,locations=[]
 function yardCat(a,x,y,z,pose,q,dir,spin){friend(a.i,x,y,z,pose,q,dir,spin)}
 function layoutCats(){
- return colony.advance(t*1000,carry?.k,active,stroke&&t-stroke.time<1.38?stroke.k:-1)
+ return colony.advance(t*1000,wriggle?.k??carry?.k,active,stroke&&t-stroke.time<1.38?stroke.k:-1)
 }
 // Project only the foreground strip. Keep saved spots, paths through gates
 // and the climbable area in world space. Dragging uses the inverse projection.
@@ -3308,7 +3411,8 @@ function socialProps(){
   if(!m.heard&&q<.35){
    m.heard=true
    if(!modal&&t-lastCall>5.5&&kind!=='sniff'){
-    lastCall=t;catSound(kind==='warn'?'hiss':kind==='nuzzle'?'purr':'short')
+    const group={warn:'hiss',nuzzle:'purr',pass:'trill',firefly:'hunting'}[kind]
+    if(group)catSound(group,m.speaker.a,kind==='warn'&&temperament(m.speaker.a)===2?'压耳警告':null)
    }
   }
   if(kind==='pass'){
@@ -3505,7 +3609,7 @@ function firstTicket(){
  box(130,169,220*Math.min(1,s.coin/28),6,3,leafFill)
 }
 function guide(){
- if(!s.intro||s.roomKey||entry||carry||panning)return
+ if(!s.intro||s.roomKey||entry||carry||wriggle||panning)return
  const plan=rescuePlan(s)
  if(!plan)return
  if(modal==='place'){
@@ -3590,9 +3694,9 @@ function openingAction(step){
  if(s.intro||openingStep()!==step)return
  const a=s.home[0]
  if(step===2){
-  s.prologue=2;tendOrange(s);catSound('short')
+  s.prologue=2;tendOrange(s);catSound('small',a)
  }else if(step===3){
-  bond(a,2);rememberCare(a,'蹭手');s.prologue=6;catSound('purr')
+  bond(a,2);rememberCare(a,'蹭手');s.prologue=6;catSound('purr',a)
  }else{startSearch(s);visit(0);go(1);sound('slide')}
  helping=null;save()
 }
@@ -3677,7 +3781,56 @@ function welcomeKit(){
  },mint)
 }
 
+function beginLift(now){
+ if(!carry||carry.held||carry.stroke||now-carry.at<.36)return
+ const {a,k,dir,startX,startY,ox,oy}=carry
+ if(canLift(a)){
+  carry.held=true
+  return
+ }
+ const type=temperament(a),upset=a.mad||type===2
+ // The cat never leaves its real garden or tree slot. The animation lives on
+ // after touchend, so a quick release cannot bypass refusal or place a cat.
+ wriggle={k,a,dir,startX,startY,x:startX+ox,y:startY+oy,z:carry.drawZ*zoom,
+          from:now,span:[1.30,1.16,1.02][type],dx:0,dy:0}
+ carry=null;stroke=null;landing=null
+ const name=called(a.i)
+ msg(a.mad?name+'还在记仇，先用'+names[cats[a.i][2]]+'哄哄它':
+     name+'还不想被抱  ·  好感 '+a.love+' / '+liftTrust(a))
+ catSound(upset?'hiss':type===0?'small':'wary',a,a.mad?'压耳警告':null)
+}
+function wriggleAge(){
+ return wriggle?(t-wriggle.from)/wriggle.span:2
+}
+function drawRefusal(){
+ const b=wriggle,q=bound(wriggleAge(),0,1)
+ if(q>=1)return
+ const {a,x,y,z,dir}=b,S=smoothStep
+ const lift=S(q/.23),fall=bound((q-.51)/.28,0,1)
+ const tug=lift*(1-S((q-.49)/.30))
+ const twist=Math.sin(2*Math.PI*(q*2.35+.16*q*q))*S(q/.24)*(1-S((q-.59)/.28))
+ const h=(lift*(1-fall*fall)*48+twist*5)*z
+ const X=x+tug*b.dx+twist*7*z,Y=y-h+tug*b.dy
+ oval(x,y,(55-h*.29)*z,8*z,'#7745303a')
+ if(typeof drawSquirm==='function')drawSquirm(a,X,Y,z,dir,q,twist)
+ else yardCat(a,X,Y,z,'dodge',q,dir,-.13*dir*twist)
+ if(q>.18&&q<.73){
+  for(const side of [-1,1])for(let j=0;j<2;j++){
+   const u=X+side*(88+4*Math.sin(q*21)+j*5)*z,v=Y-(61-j*18)*z
+   line(u,v,u+side*12*z,v+(j?3:-7)*z,'#b25b37aa',5*z)
+   line(u,v,u+side*12*z,v+(j?3:-7)*z,'#fffbe4',3.2*z)
+  }
+ }
+}
 function moveCat(kind){
+ if(wriggle){
+  if(kind===1&&wriggleAge()<.49){
+   const dx=px-wriggle.startX,dy=py-wriggle.startY
+   const factor=24/Math.max(24,Math.hypot(dx,dy))
+   wriggle.dx=dx*factor;wriggle.dy=dy*factor*.55
+  }
+  return true
+ }
  if(kind===0){
   if(page||modal||active>=0||!s.intro)return false
   const b=buttons.slice().reverse().find(b=>px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)
@@ -3688,9 +3841,10 @@ function moveCat(kind){
   down=null
  }
  if(!carry)return false
+ beginLift(Date.now()/1000)
+ if(wriggle){frame();return true}
  if(!carry.stroke&&!carry.held){
-  if(Date.now()/1000-carry.at>=.36)carry.held=true
-  else if(Math.hypot(px-carry.startX,py-carry.startY)>7){
+  if(Math.hypot(px-carry.startX,py-carry.startY)>7){
    carry.stroke=true
    rubCat(carry.k)
   }
@@ -4000,14 +4154,12 @@ function assembly(){
  },red,16)
 }
 function panWithCat(){
- if(carry){
-  if(!carry.stroke&&t-carry.at>=.36)carry.held=true
-  if(carry.held){
+ beginLift(t)
+ if(carry?.held){
    const speed=px<38?px-38:px>352?px-352:0
    const dt=bound(t-(carry.last??t),0,.05)
    if(speed)camera=destination=clampCamera(camera+speed*dt*6,true)
    carry.last=t
-  }
  }
 }
 function drawResidents(){
@@ -4025,7 +4177,7 @@ function drawResidents(){
   const part=p.perch?.level?treeParts(p.perch.tree)[p.perch.level-1]:null
   const z=part?perchScale[part.kind]:(p.perch?.z??(p.perch ? .69 : p.z))
   const X=worldLeft()+x*zoom,Y=baseY+y*zoom
-  if(X<-110||X>500||carry?.held&&carry.k===k||s.trip?.i===a.i&&s.trip.until>Date.now())continue
+  if(X<-110||X>500||wriggle?.k===k&&wriggleAge()<1||carry?.held&&carry.k===k||s.trip?.i===a.i&&s.trip.until>Date.now())continue
   const dt=landing?.k===k?t-landing.time:5
   const lift=dt<.18?34*(1-(dt/.18)**2):dt<.4?6*Math.sin((dt-.18)*Math.PI/.22):0
   if(!part&&!p.perch?.air){oval(x,y,z*72,z*10,'#86452425');oval(x,y,z*53,z*7,'#86452416')}
@@ -4058,7 +4210,7 @@ function drawResidents(){
    tape(-w/2+4,-9,-18,15,true);note(called(a.i),1,1,15,nut,'center',w-12)
   })
   hit(X-79*z*zoom,Y-116*z*zoom,158*z*zoom,(116*z+(named?27:5))*zoom,()=>tapCat(k))
-  buttons[buttons.length-1].resident=p.perch?{...p,...p.perch}:p
+  buttons[buttons.length-1].resident={...p,...p.perch,drawZ:z}
  }
  while(index<visible.length)drawClimber(visible[index++])
  for(const tree of visible)for(const toy of toyTargets(tree)){
@@ -4197,7 +4349,7 @@ function home(){
   return
  }
  drawResidents()
- if(!entry&&!carry?.held){
+ if(!entry&&!carry?.held&&!wriggle){
   gateBadges()
   locateCat()
   const beforeHUD=buttons.length
@@ -4704,7 +4856,8 @@ function advice(){
   note(['哈气','躲开','眨眼','蹭手'][j],x,332,14)
   txt(w[j]+'%',x,354,15,marks[j])
  }
- note(reason,195,389,14,nut,'center',274)
+ note(reason,195,382,13,nut,'center',274)
+ note(a.mad?'和好后再试着抱它':canLift(a)?'长按就能抱起它，拖动换个位置':'好感到 '+liftTrust(a)+' 才肯让你抱，现在会挣脱哦',195,405,13,leafInk,'center',274)
  box(42,433,306,200,16,'#edf1d9')
  note('一起寻宝',60,459,17,leafInk,'left')
  note((s.roomKey&&eligible(a)?'信物或蒙眼布  ':'可寻宝后  ')+findRate(a)+'%',330,459,14,nut,'right')
@@ -4847,7 +5000,7 @@ function yardOptions(){
  sheet('小院设置',436)
  btn('音乐与音效',69,235,252,45,()=>modal='audio',mint,16)
  btn('铲屎官昵称  ·  '+(s.keeperName||'去填写')+'  ›',69,290,252,45,()=>beginNaming(null),peach,16)
- txt('划过猫背摸摸，长按抱起再拖动',195,364,15)
+ txt('划过猫背摸摸，熟悉后可长按抱起',195,364,15)
  txt('左右滑动空地，点边上的扫帚清路',195,394,15)
  txt('轻点猫咪，可以喂食、玩耍和照护',195,424,15)
  btn('回到橘树下',69,453,252,45,()=>{modal='';visit(0)},gold,15)
@@ -5161,7 +5314,7 @@ function sound(kind){
   }else impact(0,520,160,.1,.065)
  }catch(e){/* The visual effect still works without a sound device. */}
 }
-const audioPaths={"sunny": "assets/sunny-31a40ffabe52.mp3", "buttons": "assets/buttons-aa5f0137205e.mp3", "clover": "assets/clover-7ff728c42ffc.mp3", "short": "assets/short-25eec84ab805.mp3", "call": "assets/call-acf74b120180.mp3", "tin": "assets/tin-4aa95b788698.mp3", "hiss": "assets/hiss-fd17723ae369.mp3", "purr": "assets/purr-ff1853a3da38.mp3", "scratch": "assets/scratch-95699422d22d.mp3", "pluck": "assets/pluck-f492b5fe2ffb.mp3", "bubble": "assets/bubble-f3531d27904a.mp3", "cascade": "assets/cascade-950b1342c4a0.mp3", "glitter": "assets/glitter-e2f8adacaec1.mp3", "shift": "assets/shift-9f91ffb6ed4b.mp3", "settle": "assets/settle-df9ead68d129.mp3"}
+const audioPaths={"sunny": "assets/sunny-31a40ffabe52.mp3", "buttons": "assets/buttons-aa5f0137205e.mp3", "clover": "assets/clover-7ff728c42ffc.mp3", "tin": "assets/tin-4aa95b788698.mp3", "scratch": "assets/scratch-95699422d22d.mp3", "pluck": "assets/pluck-f492b5fe2ffb.mp3", "bubble": "assets/bubble-f3531d27904a.mp3", "cascade": "assets/cascade-950b1342c4a0.mp3", "glitter": "assets/glitter-e2f8adacaec1.mp3", "shift": "assets/shift-9f91ffb6ed4b.mp3", "settle": "assets/settle-df9ead68d129.mp3", "hiss": "assets/hiss-ef731e9e1d5a.mp3", "spit": "assets/spit-7989fc3cee88.mp3", "guard": "assets/guard-62f0f60ab601.mp3", "grrh": "assets/grrh-d2d8c5bb127e.mp3", "grumble": "assets/grumble-72051de82cfb.mp3", "growl": "assets/growl-6a9f87458df3.mp3", "mip": "assets/mip-b5589e4a408b.mp3", "tiny": "assets/tiny-81723ac41327.mp3", "kitten": "assets/kitten-6e5be3e06a9b.mp3", "soft": "assets/soft-d50903cf87cc.mp3", "longmeow": "assets/longmeow-d95ab203f896.mp3", "hello": "assets/hello-6ed3c6c7415f.mp3", "question": "assets/question-f5a2f2f2f888.mp3", "bright": "assets/bright-9916bc943b6c.mp3", "short": "assets/short-25eec84ab805.mp3", "call": "assets/call-acf74b120180.mp3", "mrrp": "assets/mrrp-483026c58329.mp3", "prrt": "assets/prrt-8aacbc972e75.mp3", "trill": "assets/trill-dd05e6d4bdaa.mp3", "chatter": "assets/chatter-cb8e38179832.mp3", "chase": "assets/chase-3292b7748ef7.mp3", "warm": "assets/warm-8f51af1f762c.mp3", "rumble": "assets/rumble-6a550b8a5643.mp3", "purr": "assets/purr-ff1853a3da38.mp3"}
 const player={},themes=['sunny','buttons','clover']
 let unlocked=false,hidden=false,playing='',voice=''
 function playClip(key,loop,volume){
@@ -5177,14 +5330,29 @@ function playClip(key,loop,volume){
   clip.play()?.catch(()=>{if(playing===key){playing='';unlocked=false}})
  }catch(e){if(loop){playing='';unlocked=false}}
 }
-function catSound(key){
+const pickVoice=makeVoicePicker()
+function stopVoice(){
+ if(voice&&player[voice]){
+  const clip=player[voice]
+  clip.pause()
+  // The mini game has a limited number of native audio contexts.
+  if(api&&clip.destroy){clip.destroy();delete player[voice]}
+ }
+ voice=''
+}
+function singCat(key,volume){
  if(s.quiet||hidden||!unlocked)return
- lastCall=t
- if(voice&&player[voice])player[voice].pause()
- voice=key;playClip(key,false,({hiss:.41,short:.47,call:.48,purr:.36})[key]??.62)
+ stopVoice()
+ lastCall=t;voice=key
+ playClip(key,false,volume)
+}
+function catSound(group,a,flair){
+ if(!group||s.quiet||hidden||!unlocked||modal==='voices')return
+ if(group==='tin'||group==='scratch')return singCat(group,.62)
+ singCat(pickVoice(group,a,flair),voiceBook[group][2])
 }
 function syncTheme(){
- const next=unlocked&&!hidden&&!s.musicOff?themes[s.record?s.record-1:page===1?1:page===3||modal==='story'?2:0]:''
+ const next=unlocked&&!hidden&&modal!=='voices'&&!s.musicOff?themes[s.record?s.record-1:page===1?1:page===3||modal==='story'?2:0]:''
  if(next===playing)return
  if(playing&&player[playing])player[playing].pause()
  playing=next
@@ -5192,6 +5360,7 @@ function syncTheme(){
 }
 function onVisibility(v){
  hidden=v
+ if(v){carry=null;wriggle=null;down=null}
  if(v)for(const key of Object.keys(player))if(!themes.includes(key))player[key].pause()
  syncTheme()
 }
@@ -5205,7 +5374,7 @@ function soundPanel(){
  btn(s.quiet?'已关闭':'已开启',245,267,94,36,()=>{
   s.quiet=!s.quiet
   if(s.quiet){for(const key of Object.keys(player))if(!themes.includes(key))player[key].pause()}
-  else catSound('short')
+  else catSound('hello')
  },s.quiet?peach:mint,14)
  ;['随场景切换','橘子汽水  ·  小院','饼干出炉啦  ·  工作室','四叶草  ·  图鉴'].forEach((title,j)=>{
   const color=(s.record||0)===j
@@ -5214,7 +5383,66 @@ function soundPanel(){
   if(color)paw(321,356+j*57,.8,red)
   hit(43,332+j*57,304,47,()=>{s.record=j;s.musicOff=false;syncTheme()})
  })
- txt('小院原声  ·  轻点曲名可单曲循环',195,594,12,ink,false)
+ journalButton('小猫声音册  ·  '+voiceCount+' 声  ›',58,570,274,()=>{
+  if(s.quiet)return msg('先开启猫叫与合成音效吧')
+  stopVoice();take=-1;audition='hiss';modal='voices';syncTheme()
+ })
+}
+// In the listening room music pauses, with the user's switches left untouched.
+const voiceGroups=Object.keys(voiceBook)
+const voiceCount=voiceGroups.reduce((total,g)=>total+voiceBook[g][3].length,0)
+let audition='hiss',take=-1,sampleAt=-10
+function closeVoices(destination){
+ stopVoice();modal=destination;syncTheme()
+}
+function auditionCat(group,repeat=false){
+ if(s.quiet)return msg('请先在留声机里开启猫叫')
+ const bank=voiceBook[group][3]
+ if(group!==audition){audition=group;take=-1}
+ if(!repeat||take<0)take=(take+1)%bank.length
+ sampleAt=t
+ singCat(bank[take],voiceBook[group][2])
+}
+function catRecord(){
+ dimYard()
+ paper(23,74,344,632,22);stitch(30,81,330,618,18)
+ tape(195,75,-3,67,true)
+ exitBadge(335,109,()=>closeVoices(''))
+ note('小猫声音册',195,112,22)
+ note('轻点试听，再点换一声',195,142,13,leafInk)
+ const [label,pose,,bank,captions]=voiceBook[audition]
+ const age=t-sampleAt,q=age/(audition==='purr'?2.65:1.5)
+ const anim=take>=0&&q>=0&&q<1
+ const cat=s.home.find(a=>!a.lost)||{i:0}
+ box(45,161,300,165,18,wash(0,161,0,325,'#ffedcf','#fff4df','#fbe4be'))
+ oval(195,279,76,11,'#d6ac7c5c')
+ for(const d of [-1,1]){
+  const x=195+d*104
+  for(let i=0;i<5;i++){
+   const hh=(3+10*(1-Math.abs(i-2)/2))*(anim?.75+.5*Math.sin(15*age+i*1.8):.66)
+   line(x+(i-2)*7,225-hh,x+(i-2)*7,225+hh,anim?'#c0794c':'#e1ba86',3.7)
+  }
+ }
+ yardCat(cat,195,278,.80,anim?pose:'idle',anim?q:t%3.5/3.5,1,0)
+ note(take<0?'共 '+voiceCount+' 种声音':captions[take]+'   '+(take+1)+' / '+bank.length,195,306,14,nut)
+ hit(45,161,300,165,()=>auditionCat(audition,true))
+ voiceGroups.forEach((group,j)=>{
+  const [name,,,clips]=voiceBook[group],picked=group===audition&&take>=0
+  const x=j%2?201:45,y=345+Math.floor(j/2)*62
+  panel(x,y,144,49,15,picked?'#f9cf87':'#fff5df')
+  trim(x,y,144,49,15,picked?'#bf7941':'#dfc49e',picked?1.8:1)
+  const cx=x+22
+  oval(cx,y+24,13,13,picked?'#a56636':'#94a96b')
+  if(picked&&anim)for(let k=-1;k<=1;k++){
+   const h=5+2*Math.sin(age*18+1.7*k)
+   line(cx+k*5,y+24-h,cx+k*5,y+24+h,ivory,2.3)
+  }else tri(cx-3,y+18,cx+6,y+24,cx-3,y+30,ivory)
+  note(name,x+42,y+24,15,nut,'left',68)
+  note(clips.length,x+126,y+24,13,picked?'#9b5126':'#987454')
+  hit(x,y,144,50,()=>auditionCat(group))
+ })
+ note(take<0?'试听不会惊动院里的猫':'点上方的小猫，重听这一声',195,606,13,leafInk)
+ journalButton('‹ 返回留声机',84,632,222,()=>closeVoices('audio'),false)
 }
 function speaker(x,y){
  oval(x,y+2,16,16,'#e7bb8b');oval(x,y,16,16,milk)
@@ -6211,8 +6439,7 @@ if(!refused){
  if(playModes.includes(mode))a.played=true
  finishWalk(s,a.i)
 }
-const cue=n===2?'tin':n===fortuneCookie?'purr':n===14?'short':({'摇铃':'short','萤火虫':'call','泡泡':'short','纸团':'purr','挠下巴':'purr','哈气':'hiss','磨爪':'scratch','蹭手':a.love>=40?'purr':'short','踩奶':'purr','击掌':'call','玩球':'call','翻滚':'short','逗猫棒':'call','扑蝶':'short'})[mode]
-if(cue)catSound(cue)
+catSound(vocalCue(a,mode,n,touchVariant),a,touchVariant)
 if(refused)msg(a.mad?'还记着诊所的事，试试'+names[fav]:mode==='哈气'?'耳朵压低了，先让它安静一会儿':'它扭开了身子，给它一点空间')
 const old=s.keys.length
 lesson(s)
@@ -6280,6 +6507,72 @@ function tinyToy(mode,x,y,z,q=0,playing=false){
   }
  })
 }
+// Tiny illustrated index for the care menu. Use the resident's own coat.
+function habitIcon(label,a){
+ const brown='#875230',cream='#fffaf0',tan='#ffbf68'
+ if(label==='坐下'){
+  oval(0,1,18,5,'#ce8d59')
+  oval(0,0,18,5,brown);oval(0,0,17,4,'#ed8a67')
+  oval(0,-1.5,16.5,3.7,'#ffd0a0')
+  for(const u of [-12,-7,-2,3,8,13])line(u-1,3-.011*u*u,u+1,3-.011*u*u,cream,.82)
+  snapshotCat({i:a.i,hp:a.hp,pose:'sit'},0,-1,.213)
+ }else if(label==='习性'){
+  tilted(1,-10,-9,()=>{
+   box(-14,-13,28,28,4,brown)
+   box(-13,-11,26,25,3,cream)
+   box(-14,-15,28,27,4,brown)
+   box(-12.8,-13.9,25.6,24.8,3,'#8fa960')
+   line(-8,-13,-8,10,'#64804a',1.3)
+   for(const y of [-8,-1,6]){
+    line(-16,y,-11,y,brown,3);line(-16,y-.2,-11,y-.2,'#ffe4a1',1.6)
+   }
+   box(4,11,4,6,.6,'#e66b4f');tri(4,17,8,17,6,15,cream)
+   box(-6,-11,17,19,2,cream)
+   snapshotCat({i:a.i,hp:a.hp,pose:'listen'},2,-.6,.103)
+   line(-3,3,8,3,'#bc8959',1.2);line(-3,5.5,4,5.5,'#bc8959',1.1)
+  })
+ }else if(label==='磨爪'){
+  tilted(0,-9,-10,()=>{
+   box(-16,-11,32,24,6,brown);box(-15,-9,30,21,5,'#d38b54')
+   box(-15,-10,30,18,4,'#ffebba')
+   for(let y=-7;y<=5;y+=3)line(-12,y,12,y,'#ecc496',1)
+   for(const j of [-7,0,7])path('#ad6038',()=>{c.moveTo(j+3,-8);c.quadraticCurveTo(j+2,0,j-3,5)},2)
+   hand(11,-8,.38)
+  })
+ }else{
+  const ear=label==='竖耳',sniff=label==='嗅闻',chin=label==='挠下巴'
+  const coat=typeof coatColors==='undefined'?tan:'#'+coatColors[a.i].slice(0,6)
+  tilted(sniff?-4:0,chin?-12:-9,sniff?-9:chin?8:0,()=>{
+   for(const d of [-1,1]){
+    const h=ear?-15:-13
+    path(brown,()=>{c.moveTo(d*14,-2);c.lineTo(d*13,h);c.lineTo(d*3,-6)},3)
+    tri(d*14,-2,d*13,h,d*3,-6,coat);tri(d*12,-4,d*12,h+3,d*7,-5,'#fb977c')
+   }
+   oval(0,0,16,11.7,brown);oval(0,0,14.8,10.6,coat)
+   for(const i of [-1,0,1])oval(i*3.5,-8,1,i?1.8:2.8,'#b65b284f')
+   oval(0,4,13,6.6,cream)
+   for(const d of [-1,1]){
+    c.save();c.scale(d,1)
+    if(ear){oval(6,0,2.6,3.4,cream);oval(6,.1,2,2.75,ink);oval(5.5,-1,.65,.7,cream)}
+    else path(ink,()=>{c.moveTo(3,-1);c.quadraticCurveTo(6,2,9,-1)},1.7)
+    oval(10,3,2.2,1.1,'#fa9981')
+    path(ink,()=>{c.moveTo(0,3);c.quadraticCurveTo(2,6,3.5,3.6)},1.2)
+    if(ear)for(const j of [0,1])line(16,-8+3*j,19,-11+5*j,'#d77b36',1.6)
+    c.restore()
+   }
+   oval(0,2,1.7,1.1,'#d67b62')
+   if(chin){
+    hand(2,12,.43)
+    for(const d of [-1,1])line(d*10,11,d*12,14,'#c37543',1.6)
+   }
+   if(sniff){
+    line(11,7,14,14,'#6a9349',2)
+    for(let k=0;k<5;k++)oval(10+4*Math.sin(k*1.257),6+4*Math.cos(k*1.257),2.65,2.65,'#ea775e')
+    oval(10,6,2.7,2.7,'#ffe280')
+   }
+  },.94)
+ }
+}
 function fluffy(label,x,y,j,fn){
  const q=Math.min(1,Math.max(0,(t-menuAt-j*.027)/.23))
  const z=.12+.88*(1+(q-1)**3*2.5+(q-1)**2*1.5)
@@ -6288,17 +6581,8 @@ function fluffy(label,x,y,j,fn){
   oval(0,4,37,34,'#85543533');oval(0,0,37,34,milk)
   oval(0,-1,34,31,color);oval(-14,-21,7,2,'#ffffffaa')
   const map={'玩具':4,'照护':14,'线球':4,'逗猫棒':7,'小动作':5,'软垫':15,'喂食':2,'用药':14,'诊所':14,'买用品':10,'最爱':cats[s.home[id].i][2]}
-  if(label==='慢眨眼'){
-   for(const d of [-1,1])path(ink,()=>c.arc(d*8,-11,6,.3,2.84),2.6)
-  }else if(label==='竖耳'){
-   for(const d of [-1,1]){tri(16*d,1,13*d,-20,2*d,-5,ink);tri(13*d,-4,12*d,-15,6*d,-6,red)}
-  }else if(label==='磨爪'){
-   box(-15,-17,30,17,5,'#be7855');box(-15,-20,30,16,5,'#f3c57f')
-   for(const j of [-7,0,7])line(j+3,-17,j-2,-6,'#ae6447',2)
-  }else if(label==='嗅闻'){
-   oval(0,-12,9,5,red);tri(-7,-11,7,-11,0,-4,red)
-   for(const d of [-1,1])for(let j=0;j<2;j++)line(d*10,-9+j*3,d*17,-10+j*6,ink,1.9)
-  }else if(label==='击掌'||label==='挠下巴')hand(0,-9,.65)
+  if(['坐下','习性','慢眨眼','竖耳','磨爪','嗅闻','挠下巴'].includes(label))habitIcon(label,s.home[id])
+  else if(label==='击掌')hand(0,-9,.65)
   else if(toyBox.includes(label))tinyToy(label,0,-8,.73)
   else if(label==='扑蝶')butterfly(0,-9,.15)
   else if(label==='诊所'||label==='照护')sticker(8,0,-9,31,-4)
@@ -6307,7 +6591,7 @@ function fluffy(label,x,y,j,fn){
   else if(label==='翻滚')txt('↻',0,-9,24)
   else if(label==='洗脸')icon(13,0,-9,.82)
   else paw(0,-8,1.2,red)
-  txt(label,0,14,13)
+  note(label,0,15,14,nut,'center',56)
  })
  hit(x-37,y-34,74,68,fn)
 }
@@ -6697,6 +6981,7 @@ function diary(){
 
 function overlay(){
 if(modal==='notes')return sampleNotes()
+if(modal==='voices')return catRecord()
 if(modal==='rename')return nameSheet()
 if(modal==='advice')return advice()
 if(modal==='archive')return slipArchive()
@@ -6750,7 +7035,7 @@ function finishArrival(){
  const {k,replay}=entry
  entry=null;seated=true;restAt=t
  if(replay)return
- catSound('call')
+ catSound(s.home[k].hp<=40?'small':'hello',s.home[k])
  if(s.reunion&&s.home[k].i===1){
   s.reunion=false;msg('绒绒回家了！把小禾留下的药递给它')
   if(s.bag[14])leadRescue()
@@ -6765,10 +7050,19 @@ function frame(){
 if(editName&&modal!=='rename')endNaming()
 t=Date.now()/1000;recover(s);syncTheme();
 if(refreshOrders(s,Date.now(),page===1&&!modal?animateNewOrder:null))save()
+if(wriggle){
+ const age=wriggleAge()
+ if(age>=1&&!wriggle.landed){
+  wriggle.landed=true
+  landing={k:wriggle.k,time:t-.20}
+  sound('paw')
+ }
+ if(age>=1.06)wriggle=null
+}
 if(s.intro&&!hidden)locations=layoutCats()
 if(s.reunion&&!entry&&!modal){s.reunion=false;save()}
 if(s.intro&&s.lastCare!==dayNo()){refresh(s);lesson(s);save()}
-if(s.intro&&t>=lastRisk&&!entry&&!carry&&!down&&!tool?.held){
+if(s.intro&&t>=lastRisk&&!entry&&!wriggle&&!carry&&!down&&!tool?.held){
  lastRisk=t+1
  if(riskUpdate(s)){
   if(active>=0&&s.home[active].lost){go(0);openWard()}
@@ -6810,7 +7104,8 @@ icon(j+8,x,731,1.01);txt(v,x,758,13);hit(x-42,707,84,67,()=>go(j))
 }
 }
 if(page===1)overlayEffects(top-6)
-if(carry?.held)heldCat()
+if(wriggle)drawRefusal()
+else if(carry?.held)heldCat()
 else if(carry?.stroke)hand(px,py,.78)
 if(entry){entry.x=195;entry.y=499;entry.z=1.39;playArrival()}
 if(modal)overlay()
