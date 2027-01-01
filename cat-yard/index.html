@@ -1153,6 +1153,53 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{}){
  }
  return {advance,put,meetings,agents,left,right,invite,explore,placeOnLevel,playToy,recoil}
 }
+// Read-only story material shared with the playable scenes. A lost cat has
+// already been found once. Never re-run a quest to fill an older save's book.
+const firstMorning=[
+ [['小禾',4,'等等，别关门！|是小橘，它自己找回来了。'],
+  ['小禾',3,'奶奶住院后，五只猫都跑了。|小橘在发抖，医生留的药|就在这儿。']],
+ [['我',1,'暖和一点了。慢慢来，|我不抱你。'],
+  ['小禾',5,'它把脑袋凑过来了。|试着轻轻摸摸它吧。']],
+ [['我',2,'爪子底下有截红毛线！|是绒绒最爱玩的那条吧？'],
+  ['小禾',5,'你回镇上开零食店，|隔壁工作室就借你，免租。|帮我把另外四只也找回来吧。']]
+]
+const reunionWords=[
+ '小禾把合照发到医院，奶奶回了语音：“五只，一只都没少！”',
+ '“谢谢你把它们都找回来了。你愿意继续经营救助站吗？这是院里另一间房的钥匙。把它收拾成猫舍，就能接更多猫回家了。”'
+]
+const grannyLetters=[
+ '小禾发来的合照，我在病床前看了好多遍。谢谢你把五个小家伙找了回来。院里那间空屋的钥匙收好，去杂货铺买些材料，添几张小床吧。',
+ '孩子，二十只小家伙都回来了。我出院那天，老远就听见它们在门边等我。这张地契交给你，小院和隔壁的零食店，以后就是你的家了。记得给我留把晒太阳的椅子呀。'
+]
+const yardStories=[
+ {title:'门缝里的一声喵',cat:0,dialogue:firstMorning},
+ {title:'线球会拐弯',cat:1,dialogue:[[
+  ['我',1,'线球滚到板凳底下了。|我找把扫帚够一下。'],
+  ['小禾',5,'等等，它又滚回来了！|看，凳子底下那只白爪子。']
+ ]]},
+ {title:'铃响了三下',cat:2,dialogue:[[
+  ['我',2,'我才摇了三下铃，|它就从车棚顶上探头了。'],
+  ['小禾',5,'它以前也这样。|先数清楚进院的是谁，|才肯下来。']
+ ]]},
+ {title:'靠窗的藤窝',cat:3,dialogue:[[
+  ['小禾',3,'它绕着藤窝走了好几圈，|怎么还不进去？'],
+  ['我',0,'我把窝口转向窗户……|瞧，两只白脚都收进去了。']
+ ]]},
+ {title:'墙上的逗猫棒',cat:4,dialogue:[[
+  ['我',2,'逗猫棒都收起来了，|它还在墙边扑什么呀？'],
+  ['小禾',5,'看那片竹叶。|风一吹，墙上又多了一根。']
+ ]]},
+ {title:'合照里的五只猫',text:reunionWords},
+ {title:'奶奶的来信',text:[grannyLetters[0]]},
+ {title:'给奶奶留把椅子',text:[grannyLetters[1]]}
+]
+function storyUnlocked(s,j){
+ if(!s.intro||!yardStories[j])return false
+ if(s.end)return true
+ const i=yardStories[j].cat
+ if(i!=null)return !!s.roomKey||s.home.some(a=>a.i===i)
+ return j<7&&!!s.roomKey
+}
 function beginRescue(s){
  if(s.intro||s.home.length)return
  s.home=[{i:0,joinedAt:Date.now(),hp:22,love:10,mad:false,fixed:false}]
@@ -3521,16 +3568,7 @@ function prologue(){
  if(lastLine!==step){lastLine=step;speechAt=t}
  const dt=t-speechAt
  box(0,-U,W,H,0,'#38262c43')
- const rows=step===2?[
-  ['小禾',4,'等等，别关门！|是小橘，它自己找回来了。'],
-  ['小禾',3,'奶奶住院后，五只猫都跑了。|小橘在发抖，医生留的药|就在这儿。']
- ]:step===3?[
-  ['我',1,'暖和一点了。慢慢来，|我不抱你。'],
-  ['小禾',5,'它把脑袋凑过来了。|试着轻轻摸摸它吧。']
- ]:[
-  ['我',2,'爪子底下有截红毛线！|是绒绒最爱玩的那条吧？'],
-  ['小禾',5,'你回镇上开零食店，|隔壁工作室就借你，免租。|帮我把另外四只也找回来吧。']
- ]
+ const rows=firstMorning[step===2?0:step===3?1:2]
  rows.forEach((r,j)=>chatRow(r,87+115*j,smoothStep(.22+dt*4-j*.4)))
  const z=1.34,y=507
  oval(195,y,99,16,'#603d3138')
@@ -4214,6 +4252,18 @@ function dailyBed(){
  if(x<-65||x>455)return
  const fresh=active<0&&(!s.nest||s.nest.day<dayNo())
  local(x,y,1,()=>{
+  wovenBed()
+  if(fresh){
+   const h=-39+Math.sin(t*2.7)*2.1
+   emboss(()=>sticker(0,0,h,54,-8),2,2)
+   pip(19,h-14);glint(-28,h-5,.9);glint(29,h+9,.71)
+  }else if(active<0)tilted(-5,-5,-7,()=>{
+   box(-12,-8,24,14,2,'#fff6d6');line(-8,-4,8,-4,'#dfa384',1);littleHeart(0,1,.38)
+  })
+ })
+ if(active<0)hit(x-41,y-(fresh?64:21),82,fresh?88:45,()=>readSlip(false))
+}
+function wovenBed(){
   oval(0,18,42,9,'#b8763444')
   for(const d of [-1,1])local(d*23,-12,1,()=>{
    c.scale(d,1)
@@ -4234,15 +4284,6 @@ function dailyBed(){
   }
   oval(0,15,10,8,'#af663a');oval(0,15,9,7,'#fff6d8');paw(0,15,.53,'#d48045')
   daisies(31,8,.96)
-  if(fresh){
-   const h=-39+Math.sin(t*2.7)*2.1
-   emboss(()=>sticker(0,0,h,54,-8),2,2)
-   pip(19,h-14);glint(-28,h-5,.9);glint(29,h+9,.71)
-  }else if(active<0)tilted(-5,-5,-7,()=>{
-   box(-12,-8,24,14,2,'#fff6d6');line(-8,-4,8,-4,'#dfa384',1);littleHeart(0,1,.38)
-  })
- })
- if(active<0)hit(x-41,y-(fresh?64:21),82,fresh?88:45,()=>readSlip(false))
 }
 function readSlip(back){
  if(!s.keeperName)return beginNaming(null,()=>readSlip(back))
@@ -4760,10 +4801,15 @@ function yardOptions(){
  btn('回到橘树下',69,453,252,45,()=>{modal='';visit(0)},gold,15)
  btn(storyMode?'试玩版':'从头玩',69,512,252,45,()=>{save();location.hash=storyMode?'courtyard':'rescue';location.reload()},peach,15)
 }
-function taskSheet(){
+// Local navigation only. No page index, flag or copied story is saved.
+let recapIndex=-1,recapPage=0,recapAt=0
+function turnMemory(index=-1,part=0){
+ if(index>=0&&!storyUnlocked(s,index))return
+ modal='recap';recapIndex=index;recapPage=part;recapAt=t
+ until=0;sound('slide')
+}
+function taskCover(reading){
  buttons=[];box(0,-U,W,H,0,'#51363266')
- const count=roamEnd(s)-roamStart(s)+1,plan=rescuePlan(s)
- const list=warnings(),lost=list.find(a=>a.lost),full=!s.end&&s.home.length>=s.cap
  paper(21,78,348,624,18,'#fdf1d9')
  paper(18,72,350,622,18,'#fffaf0')
  stitch(25,79,336,608,13)
@@ -4771,8 +4817,158 @@ function taskSheet(){
   oval(x,89,5,5,'#c99263');box(x-3,61,6,30,3,'#ad7543');box(x-2,62,4,26,2,'#f9cd83')
  }
  tape(194,75,-2,77,true)
- note('任务手帐',195,115,22)
+ box(48,99,256,39,13,'#f4e7cf')
+ for(let j=0;j<2;j++){
+  const activeTab=!!j===reading,x=48+j*128
+  if(activeTab){
+   box(x,99,128,39,13,leafFill)
+   stitch(x+4,103,120,31,10,'#dfebb7')
+  }
+  sticker(j?0:1,x+25,119,25,j?4:-5)
+  note(j?'剧情回顾':'任务手帐',x+77,119,17,activeTab?ivory:'#805337')
+  if(!activeTab||reading&&recapIndex>=0)hit(x,96,128,46,()=>{
+   if(j)turnMemory()
+   else{modal='tasks';sound('slide')}
+  })
+ }
  handtag(336,112,'×',false,30);hit(312,90,47,45,()=>modal='')
+}
+function memoryPhoto(j,part,y,scale=1){
+ const i=yardStories[j].cat
+ tilted(195,y,-1.4,()=>{
+  emboss(()=>box(-147,-74,294,149,3,'#fffef9'),2,4)
+  trim(-147,-74,294,149,3,'#e5caa4',.7)
+  c.save()
+  box(-141,-68,282,132,1,['#c5ebe7','#ffe2bc','#c7e5f1'][j%3]);c.clip()
+  box(-141,-5,282,70,0,'#ffebcd')
+  oval(90,-9,97,56,'#b7d9a3')
+  cutout(landmarks[[1,3,2,4,0,1,1,1][j]],-38,5,229)
+  planting(4,105,9,100,true)
+  planting(0,-134,18,65)
+  const pose=(id,x,foot,z,mode,hp=100)=>{
+   oval(x,foot-1,65*z,8*z,'#95613738')
+   snapshotCat({i:id,pose:mode,hp},x,foot,z)
+  }
+  if(i!=null){
+   const action=i===0?['blink','rub','sit'][part]:['','ball','listen','sit','wave'][i]
+   pose(i,-9,48,.84,action,i===0&&part===0?22:90)
+   if(i===0&&part===2)yarnClue(69,41,.83)
+   else if(i===0&&part===1)littleHeart(65,-29,.95)
+   else if(i===3)local(75,33,.83,wovenBed)
+   else if(i===0||i===1)sticker(i?7:8,70,35,40,-4)
+   else icon(cats[i][2],69,37,1.06)
+  }else if(j===7){
+   let id=0
+   for(const [count,foot] of [[7,-15],[6,16],[7,48]]){
+    for(let k=0;k<count;k++)pose(id++,(k-(count-1)/2)*38,foot,.27,k%2?'sit':'blink')
+   }
+  }else if(j===6){
+   pose(0,-53,45,.79,'rub')
+   sticker(0,43,17,94,7)
+  }else{
+   for(let k=0;k<5;k++)pose(k,(k-2)*52,33-(k%2)*13,.37,['blink','sit','listen','sit','wave'][k])
+  }
+  planting(5,-139,85,66)
+  planting(2,145,84,60,true)
+  c.restore()
+  tape(-86,-73,-5,60,true);tape(100,68,-12,53)
+ },scale)
+}
+function memoryList(ids){
+ const count=ids.length,total=yardStories.length,cover=count>0&&count<=4
+ note('小院里的故事',51,168,17,nut,'left')
+ note('已收录  '+count+' / '+total,337,168,14,leafInk,'right')
+ if(cover){
+  const last=ids[count-1]
+  memoryPhoto(last,0,265,.91)
+  hit(61,191,268,147,()=>turnMemory(last))
+ }
+ const y0=cover?350:190
+ const rows=count+Number(count<total)
+ const step=Math.min(68,Math.floor((667-y0)/rows))
+ ids.forEach((j,k)=>{
+  const story=yardStories[j],y=y0+step*(k+.5)
+  const latest=k===count-1
+  box(41,y-step/2+3,306,step-6,12,latest?'#e6efce':k%2?'#fbf0dd':'#f7e8d0')
+  note('0'+(j+1),62,y,13,latest?leafInk:'#986b48')
+  if(story.cat!=null)snapshotCat({i:story.cat,pose:'blink',hp:90},104,y+16,.30)
+  else if(j===5)keepsakePrint({i:0,pose:'sit',key:'photo',hp:92},104,y,.35,-6)
+  else sticker(j===6?0:4,103,y,37,-5)
+  note(story.title,139,y,16,nut,'left',157)
+  caret(325,y,1,leafInk)
+  hit(39,y-step/2+1,310,step-2,()=>turnMemory(j))
+ })
+ if(count<total){
+  const next=yardStories.findIndex((_,i)=>!storyUnlocked(s,i))
+  const hint=next<5?'找回'+called(next)+'后解锁':next===7?'让 20 只猫都安家后解锁':'接过小禾的钥匙后解锁'
+  const y=y0+step*(count+.5)
+  stitch(42,y-step/2+4,304,step-8,12,'#c5ad89')
+  path('#a78765',()=>c.arc(72,y-3,5,Math.PI,Math.PI*2),2.2)
+  box(64,y-3,16,12,3,'#b99a73');oval(72,y+2,1.8,1.8,ivory)
+  note('下一段  ·  '+hint,97,y,14,'#866344','left',232)
+  const bottom=y0+rows*step
+  if(667-bottom>=85){
+   tilted(195,(bottom+667)/2,-2,()=>{
+    box(-126,-23,252,46,2,'#fff0c4')
+    tape(-109,-21,-12,40);tape(114,20,-15,34,true)
+    note('点开故事，看看它们是怎么回家的。',0,1,14,'#815333')
+   })
+  }
+ }
+}
+function memoryLetter(paragraphs){
+ box(48,362,294,219,9,'#fff2d5')
+ for(let n=0;n<7;n++)line(59,396+n*27,331,396+n*27,'#e9d3ae',.9)
+ tape(276,360,4,55,true)
+ let y=383
+ for(const text of paragraphs){
+  let lineText=''
+  for(const ch of text){
+   if(lineText.length>=16&&!('。，？！”、：'.includes(ch))){
+    note(lineText,66,y,16,nut,'left',260);lineText='';y+=27
+   }
+   lineText+=ch
+  }
+  if(lineText){note(lineText,66,y,16,nut,'left',260);y+=27}
+ }
+ if(recapIndex>=6)note('奶奶',285,545,17,'#98502e')
+ paw(316,545,.73,'#dd8268')
+}
+function memoryReader(ids){
+ const j=recapIndex,story=yardStories[j],k=ids.indexOf(j)
+ const pages=story.dialogue?.length||1
+ caret(52,168,-1,leafInk);note('目录',78,168,14,leafInk)
+ hit(36,146,75,44,()=>turnMemory())
+ note(story.title,195,168,18,nut,'center',166)
+ note(pages>1?(recapPage+1)+' / '+pages:'第 '+(j+1)+' 段',334,168,14,leafInk,'right')
+ memoryPhoto(j,recapPage,266)
+ if(story.dialogue){
+  local(33,373,.83,()=>{
+   story.dialogue[recapPage].forEach((row,n)=>chatRow(row,n*130,smoothStep((t-recapAt)*4+.16-n*.35)))
+  })
+ }else memoryLetter(story.text)
+ const prev=recapPage>0,more=recapPage+1<pages,last=k===ids.length-1
+ journalButton(prev?'上一页':k?'上一段':'回到目录',52,609,128,()=>{
+  if(prev)turnMemory(j,recapPage-1)
+  else if(k)turnMemory(ids[k-1],(yardStories[ids[k-1]].dialogue?.length||1)-1)
+  else turnMemory()
+ },false)
+ journalButton(more?'下一页':last?'回到目录':'下一段',210,609,128,()=>{
+  if(more)turnMemory(j,recapPage+1)
+  else if(last)turnMemory()
+  else turnMemory(ids[k+1])
+ })
+}
+function memorySheet(){
+ taskCover(true)
+ const ids=yardStories.map((_,j)=>j).filter(j=>storyUnlocked(s,j))
+ if(ids.includes(recapIndex))memoryReader(ids)
+ else memoryList(ids)
+}
+function taskSheet(){
+ taskCover(false)
+ const count=roamEnd(s)-roamStart(s)+1,plan=rescuePlan(s)
+ const list=warnings(),lost=list.find(a=>a.lost),full=!s.end&&s.home.length>=s.cap
  const goal=s.roomKey?20:5,now=s.roomKey?s.home.length:found(s)
  box(38,153,312,112,15,'#f9ecd2')
  sticker(0,75,197,57,-6)
@@ -6384,8 +6580,8 @@ function missing(){
 function handover(){
  sheet('五只都回家了',448)
  for(let i=0;i<5;i++)cat(i,77+i*59,306,.47)
- wrap('小禾把合照发到医院，奶奶回了语音：“五只，一只都没少！”',46,338,298,15)
- wrap('“谢谢你把它们都找回来了。你愿意继续经营救助站吗？这是院里另一间房的钥匙。把它收拾成猫舍，就能接更多猫回家了。”',46,420,298,15)
+ wrap(reunionWords[0],46,338,298,15)
+ wrap(reunionWords[1],46,420,298,15)
  btn('接过钥匙，留下来',69,535,252,46,()=>{
   if(accept(s)){go(0);modal='welcome'}
  })
@@ -6436,6 +6632,7 @@ if(modal==='food')return foodChooser()
 if(modal==='assemble')return assembly()
 if(modal==='clean')return cleanSheet()
 if(modal==='tasks')return taskSheet()
+if(modal==='recap')return memorySheet()
 if(modal==='options')return yardOptions()
 moreOrders()
 if(modal==='ward')ward()
@@ -6470,7 +6667,7 @@ btn('再等等',123,484,144,36,()=>openCat(id),peach)
 if(modal==='hint'){let name=called(focus),[,trait,item]=cats[focus];sheet(name+' · '+trait,350);silhouette=true;cat(focus,195,408,.98);silhouette=false;txt(clues[focus]+'  +  '+names[item],195,440,19);txt(!s.roomKey&&focus>=5?'接手救助站后，可以寻找这只猫':s.keys.includes(focus)?'信物已找到，去小院布置吧':'和健康又亲近的猫玩，随机获得信物',195,479,14);btn('回小院',115,505,160,38,()=>go(0))}
 if(modal==='letter'){
 sheet(s.end?'小院地契':'奶奶的来信',330)
-wrap(s.end?'孩子，二十只小家伙都回来了。我出院那天，老远就听见它们在门边等我。这张地契交给你，小院和隔壁的零食店，以后就是你的家了。记得给我留把晒太阳的椅子呀。':'小禾发来的合照，我在病床前看了好多遍。谢谢你把五个小家伙找了回来。院里那间空屋的钥匙收好，去杂货铺买些材料，添几张小床吧。',48,311,293)
+wrap(grannyLetters[s.end?1:0],48,311,293)
 btn('收好信件',113,474,164,44,()=>modal='')}
 }
 function finishArrival(){
@@ -6578,6 +6775,7 @@ if(down.pan&&(kind===1||kind===2)){
 }
 if(kind===1&&down.k>=0&&s.board[down.k]!=null&&Math.hypot(px-down.x,py-down.y)>7)drag=true
 if(kind===2){
+const reading=modal==='recap'
 if(drag&&(k<0||k===down.k))animateMove(down.k,s.board[down.k],px,py-10)
 if(k>=0&&down.k>=0){
  if(down.k===k&&!drag&&generators.includes(s.board[k]))produce(k)
@@ -6585,7 +6783,9 @@ if(k>=0&&down.k>=0){
  else if(down.k===k&&!drag)move(k)
 }
 else if(!drag){let b=buttons.slice().reverse().find(b=>px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h&&down.x>=b.x&&down.x<=b.x+b.w&&down.y>=b.y&&down.y<=b.y+b.h);if(b)b.f()}
-down=null;drag=false;save();frame()
+down=null;drag=false
+if(!reading&&modal!=='recap')save()
+frame()
 }}
 function cancel(){turnDrag=null;helping=null;grip=null;carry=null;if(tool?.held)returnTool();drag=false;down=null;panning=false}
 if(api){api.onTouchStart(e=>event(e,0));api.onTouchMove(e=>event(e,1));api.onTouchEnd(e=>event(e,2));api.onHide(save);api.onTouchCancel(cancel)}
