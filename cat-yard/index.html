@@ -165,7 +165,7 @@ function upgrade(s){
 }
 const maxRank=level=>[0,2,3,11][level]
 const units=n=>rare(n)?[0,1,3,6][rank(n)]:Math.floor(2**rank(n)/2)
-const proceeds=n=>[1,4,9,18,36,72,144,176,204,233,265,300][rank(n)]
+const proceeds=n=>(rare(n)?[0,5,11,23]:[1,4,9,18,36,72,144,176,204,233,265,300])[rank(n)]
 const openingOrder=s=>s.findVelvet&&s.delivered===0&&s.orders[0]===1
 const charity=[null,[2],[14],[14,14,2]]
 function donate(s,k,n){
@@ -177,7 +177,7 @@ function donate(s,k,n){
 const stockInterval=n=>n===18||n===19?4000:6000
 const awards=[[3,2],[6,14],[10,4]]
 // Four customer queues. The next recipe is decided when the customer arrives.
-// Inventory owned by the player never changes the price or difficulty.
+// Requested tier and price are independent of the inventory.
 const waits=[[8,12,18,25],[9,14,21,30],[12,19,29,40],[15,24,36,50]]
 const queueTimes=s=>waits[Math.min(3,orderStage(s))]
 function pauseSlot(s,j){
@@ -227,13 +227,44 @@ function requestFamilies(s,j,main){
  const scores=load.map((n,f)=>(s.orderAge?.[f]||0)*3-n*4-(f===previous?6:0)+Math.random()*2)
  return available.sort((a,b)=>scores[b]-scores[a])
 }
+// One root requested per seven successful crafts, versus one drop per eight.
+// Accumulate fractions in crafts, not wall time. No retroactive bill for old saves.
+const craftsPerRoot=7,firstCollector=4
+function collectorRequest(s,j,families,tier){
+ if(!j||s.delivered<firstCollector||s.skipCollector?.[j])return null
+ const other=s.orders.filter((n,k)=>j!==k&&!s.orderAt[k]&&rare(n))
+ if(other.length>=(tier>=3?2:1))return null
+ const options=families.filter(f=>!other.some(n=>familyOf(n)===f))
+ if(!options.length)return null
+ const turn=s.collectTurn||0
+ const pattern=tier>=4?[2,3,2,1]:tier>=2?[1,1,2]:[1]
+ const r=turn?pattern[turn%pattern.length]:1
+ const cost=craftsPerRoot*(2**r),credit=s.collectWork??2*craftsPerRoot
+ if(credit<cost)return null
+ // Prefer a chain already started. Aging also rotates in quieter makers.
+ const age=s.collectAge??=[0,0,0,0]
+ const score=f=>{
+  const n=specialTracks[f][r],need=remaining(s,{items:[n]})
+  return age[f]+8*(1-need/(2**r))+(s.board.includes(n)?2:0)
+ }
+ const f=options.reduce((best,n)=>score(n)>score(best)?n:best)
+ for(const k of families)age[k]=k===f?0:age[k]+1
+ s.collectTurn=turn+1
+ s.collectWork=credit-cost
+ return specialTracks[f][r]
+}
 function replaceOrder(s,j){
  const tier=orderStage(s),main=course[tier][j]
- const [a,b=a]=requestFamilies(s,j,main)
+ const families=requestFamilies(s,j,main)
+ const [a,b=a]=families
  if(a==null)return false
  const turn=(s.rounds??=[0,0,0,0])[j]++
+ const special=collectorRequest(s,j,families,tier)
+ if(s.skipCollector)delete s.skipCollector[j]
  let side=null
- if(j===2&&tier>=1){
+ if(special!=null){
+  if(j===2||j===3&&tier>=2)side=tracks[a][Math.max(1,main-2)]
+ }else if(j===2&&tier>=1){
   const r=Math.max(1,main-1)
   // Matching pairs, nested requests on one chain, or mixed bundles.
   if(turn%4===1)side=tracks[a][main]
@@ -242,9 +273,9 @@ function replaceOrder(s,j){
  }else if((j===1&&tier>=2&&turn%3===2)||(j===3&&tier>=3&&turn%2)){
   side=tracks[b][Math.max(1,main-2)]
  }
- s.orders[j]=tracks[a][main];s.sides[j]=side
+ s.orders[j]=special??tracks[a][main];s.sides[j]=side
  const age=s.orderAge??=[0,0,0,0]
- for(let f=0;f<makerCount(s);f++)age[f]=f===a||f===familyOf(side)?0:age[f]+1
+ for(let f=0;f<makerCount(s);f++)age[f]=f===familyOf(s.orders[j])||f===familyOf(side)?0:age[f]+1
  s.clients[j]=pick(people.map((_,k)=>k).filter(k=>!s.clients.includes(k)))
  s.orderAt[j]=0
  return true
@@ -261,6 +292,7 @@ function refreshOrders(s,now=Date.now(),onArrival){
 function canSwap(s){return s.swapDay!==dayNo()||s.delivered-(s.swapAt||0)>=3}
 function swapOrder(s,j){
  if(openingOrder(s)||!canSwap(s)||s.orderAt[j]||ticket(s,j).ready)return false
+ if(rare(s.orders[j]))(s.skipCollector??={})[j]=true
  pauseSlot(s,j)
  s.swapDay=dayNo();s.swapAt=s.delivered
  return true
@@ -340,6 +372,10 @@ function fulfill(s,j){
  if(!bill.ready||!bill.funded||openingOrder(s)&&j!==0)return null
  for(const k of bill.slots)s.board[k]=null
  bill.reward=recordSale(s,bill.value)
+ if(rare(bill.items[0])&&!s.collectorThanks){
+  s.collectorThanks=true;bill.firstCollector=true
+  s.bag[14]=(s.bag[14]||0)+1
+ }
  pauseSlot(s,j)
  return bill
 }
@@ -447,6 +483,7 @@ function generate(s,from,random=Math.random){
  bin.left--
  if(s.e===100)s.time=Date.now()
  s.e--;s.made++
+ if(s.delivered>=firstCollector)s.collectWork=Math.min(craftsPerRoot*12,(s.collectWork??2*craftsPerRoot)+1)
  // Rare drops never swallow a generator's next premium normal piece.
  const period=[0,0,8,6][s.level]
  if(random()<rareChance)s.board[best]=rareIds[family]
@@ -1269,7 +1306,7 @@ function mergeGate(n,level){
 function gateText(n,level){
  const gate=mergeGate(n,level)
  if(gate>0)return '工作室升到 Lv.'+gate+' 后可合成'+names[chain(n)[rank(n)+1]]
- if(gate<0)return rare(n)?'珍藏已满阶，可以义卖啦':'已是最终成品，可以交给小镇收购'
+ if(gate<0)return rare(n)?'珍藏已满阶，可交单或义卖':'已是最终成品，可以交给小镇收购'
  return ''
 }
 function pairBase(a,b){
@@ -1736,11 +1773,12 @@ const pawsDemo=location.hash==='#paws'||notesDemo
 const nestDemo=pawsDemo||location.hash==='#nest'
 const styleDemo=location.hash==='#orders'
 const lessonMode=location.hash==='#sprout'
-const benchMode=lessonMode||location.hash==='#bench'
+const collectorDemo=location.hash==='#collector'
+const benchMode=collectorDemo||lessonMode||location.hash==='#bench'
 const rescueDesk=location.hash==='#rescue-desk'
 const rescueTrial=rescueDesk||location.hash==='#rescue'
 const paperTrial=location.hash==='#paper',grapeTrial=location.hash==='#grape'
-const yardTrial=paperTrial||grapeTrial||location.hash==='#courtyard',remodel=yardTrial||location.hash==='#renovate',yardMode=location.hash==='#neighbors',introMode=location.hash==='#sunrise',castMode=location.hash==='#cast',mergeMode=location.hash==='#merge',guideMode=rescueTrial||introMode||firstVisit||location.hash==='#learn'||location.hash==='#homecoming',storyMode=guideMode||location.hash==='#story',saveKey=orchardDemo?'orchard-2':pawsDemo?'paws-1':nestDemo?'nest-1':styleDemo?'order-study-1':lessonMode?'desk-2':benchMode?'desk-1':rescueTrial?'rescue-1':paperTrial?'paper-1':grapeTrial?'grape-1':yardTrial?'courtyard-1':remodel?'renovate-1':yardMode?'neighbors-1':introMode?'sunrise-1':castMode?'cast-1':firstVisit||location.hash==='#homecoming'?'return-1':mergeMode?'workbench-rescue-1':guideMode?'guide-rescue-1':storyMode?'story-rescue-2':'friends-rescue-2'
+const yardTrial=paperTrial||grapeTrial||location.hash==='#courtyard',remodel=yardTrial||location.hash==='#renovate',yardMode=location.hash==='#neighbors',introMode=location.hash==='#sunrise',castMode=location.hash==='#cast',mergeMode=location.hash==='#merge',guideMode=rescueTrial||introMode||firstVisit||location.hash==='#learn'||location.hash==='#homecoming',storyMode=guideMode||location.hash==='#story',saveKey=collectorDemo?'collector-1':orchardDemo?'orchard-2':pawsDemo?'paws-1':nestDemo?'nest-1':styleDemo?'order-study-1':lessonMode?'desk-2':benchMode?'desk-1':rescueTrial?'rescue-1':paperTrial?'paper-1':grapeTrial?'grape-1':yardTrial?'courtyard-1':remodel?'renovate-1':yardMode?'neighbors-1':introMode?'sunrise-1':castMode?'cast-1':firstVisit||location.hash==='#homecoming'?'return-1':mergeMode?'workbench-rescue-1':guideMode?'guide-rescue-1':storyMode?'story-rescue-2':'friends-rescue-2'
 let s
 if(!notesDemo)try{s=JSON.parse(localStorage.getItem('cat-yard/'+saveKey))}catch(e){}
 if(!s){
@@ -1772,6 +1810,12 @@ if(!s){
    s.home=s.home.slice(0,2);if(!styleDemo){s.coin=18;s.keys=[];s.delivered=2}else s.home[1].played=true
    s.home.forEach(a=>{a.hp=92;a.love=64})
    if(benchMode){s.practice=true;s.board[23]=0;s.keys=[2];s.home[1].played=true;if(lessonMode)s.coin=20}
+   if(collectorDemo){
+    s.level=2;s.delivered=9;s.coin=45;s.home[0].hp=45;s.keeperName='夏天'
+    s.board[23]=s.board[24]=62;s.board[11]=1;s.board[25]=38
+    s.orders=[5,1,2,7];s.sides=[null,null,39,null]
+    installGenerators(s);replaceOrder(s,1)
+   }
    if(grapeTrial){
     tidy(s,-1,0);tidy(s,-1,1)
     s.home.forEach((a,k)=>a.spot={x:-390+(k?267:114),y:k?581:449})
@@ -1897,6 +1941,12 @@ function loadSheet(url){
 // Shared stationery primitives for the courtyard, close-up and workbench.
 // Assets use source coordinates from the two retained rows of the sticker sheet.
 const journalArt=loadSheet('assets/handbook-989ff3c35a22.webp')
+const medicineArt=loadSheet('assets/medicine-6ebecdb89335.webp')
+// Orthographic views of the same bottle, from -30 to +30 degrees.
+function medicineBottle(x,y,size,turn,angle=0){
+ const f=bound(Math.round(3+turn*3),0,6)
+ tilted(x,y,angle,()=>c.drawImage(medicineArt.img,f*192,0,192,192,-size/2,-size/2,size,size))
+}
 const stickerRects=[
  [12,68,245,196],[277,48,224,223],[522,9,229,266],[760,46,253,224],[1014,49,251,222],[1269,35,265,236],
  [12,287,231,229],[263,306,243,199],[517,293,234,213],[767,291,219,222],[1015,309,249,203],[1279,285,226,230]
@@ -2123,6 +2173,7 @@ function piece(i){
  }
 }
 function icon(i,x,y,z=1){local(x,y,z,()=>{
+if(i===14&&medicineArt?.ready)return medicineBottle(0,0,38,-.33,-5)
 if(stamp(i,i===16?29:i===12?31:34))return
 if(i>=36){
  oval(0,1,16,16,'#d4a557');oval(0,-1,16,16,rare(i)?gold:mint)
@@ -3585,7 +3636,8 @@ function prologue(){
   panel(77,592,236,108,23)
   txt('把药拖给小橘，或轻点药瓶',195,613,14)
   oval(195,655,27,27,'#ffedc5')
-  icon(14,helping?px:195,helping?py:653+2*Math.sin(t*4),1.4)
+  if(helping&&medicineArt?.ready)medicineBottle(px,py,64,(px-195)/90,(px-195)*.1)
+  else icon(14,helping?px:195,helping?py:653+2*Math.sin(t*4),1.4)
   if(helping)glow(90,355,210,145)
  }else if(step===3){
   if(helping)hand(px,py,.88)
@@ -5174,7 +5226,8 @@ function speaker(x,y){
 }
 function saleFeedback(bill){
  sound('sale')
- if(bill.reward)msg('今日交付 '+s.sales+' 单，收到'+names[bill.reward]+' ×1')
+ if(bill.firstCollector)msg('首笔珍藏单 · 药品 ×1'+(bill.reward?'，再得'+names[bill.reward]+' ×1':''))
+ else if(bill.reward)msg('今日交付 '+s.sales+' 单，收到'+names[bill.reward]+' ×1')
  if(api?.vibrateShort)api.vibrateShort({type:'light'})
 }
 function submitBulk(k,n){
@@ -5188,7 +5241,7 @@ function moreOrders(){
  if(modal==='benchHelp')return benchHelp()
  if(modal==='sell'){
   const n=s.board[selected]
-  sheet('确认出售',280)
+  sheet(rare(n)&&s.orders.some((v,j)=>v===n&&!s.orderAt[j])?'客人正等这件珍藏':'确认出售',280)
   icon(n,195,339,1.37)
   const value=units(n),funded=till(s).left>=value
   note(!value?'回收'+names[n]+'腾出一格，不获得金币':funded?'出售'+names[n]+'获得 '+value+' 金币':'货款不足，'+cashWait(value)+' 后可出售',195,412,15)
@@ -5332,9 +5385,15 @@ function shopfrontOrder(j,b,r,active){
  const {h,lip}=r,face=Math.min(68,lip+3)
  local(0,lip-face*.41,face/34,()=>customer(b.client,0,0))
  box(-42,lip+2,84,h-lip,14,'#8554316b')
- box(-42,lip,84,h-lip,14,active?'#fff4d7':'#fffdf2')
- trim(-41.4,lip+.5,82.8,h-lip-1,13,active?'#cb722d':'#be8555',active?2.5:1.2)
+ const special=rare(b.items[0])
+ box(-42,lip,84,h-lip,14,special?active?'#ecd9fa':'#fff6ff':active?'#fff4d7':'#fffdf2')
+ trim(-41.4,lip+.5,82.8,h-lip-1,13,special?active?'#743398':'#ab7aca':active?'#cb722d':'#be8555',active?2.5:1.2)
  line(-29,lip+3,29,lip+3,'#fff',1.6)
+ if(special){
+  box(-42,lip-10,35,15,6,'#87519e')
+  twinkle(-36,lip-2.5,3.7,'#ffdf83')
+  note('珍藏',-22,lip-2,10,ivory)
+ }
  deliveryTag(b,h-18,74,0)
 }
 function notebookOrder(j,b,r,active){
@@ -5381,7 +5440,14 @@ function orderContents(b,r,old,u,j){
  const z=Math.min(group?.91:1.19,r.skin===2?(r.h-10)/42:r.skin===1?(r.h-77)/42:(r.h-r.lip-32)/45)
  b.items.forEach((n,i)=>{
   const x=r.itemX+(i-(b.items.length-1)*.5)*space
-  if(!old||u<.17)icon(n,x,r.itemY,z)
+  if(!old||u<.17){
+   if(rare(n)){
+    const y=r.itemY
+    oval(x,y,18*z,18*z,'#ebd4f3')
+    twinkle(x+14*z,y-13*z,4.5*z,'#aa64cd')
+   }
+   icon(n,x,r.itemY,z)
+  }
   if(!old&&b.slots[i]>=0)checkMark(x+12,r.itemY+12,.81)
  })
  const ready=findFx('ready',j)
@@ -5645,7 +5711,8 @@ function benchHelp(){
  line(46,499,344,499,'#dccaa3',1)
  note('订单难度 '+(stage+1)+' / 6  ·  '+(!next?'已开放全部组合':capped?'需升工作室并交满 '+next+' 单':'再交 '+(next-s.delivered)+' 单进阶'),195,523,15,leafInk)
  note('当前补单间隔从左到右为 '+queueTimes(s).join('、')+' 秒。',195,552,13,nut,'center',315)
- btn('知道啦',98,590,194,42,()=>modal='',gold)
+ note('交满 4 单解锁珍藏单，最左边只收普通品。',195,577,13,'#744583')
+ btn('知道啦',98,602,194,42,()=>modal='',gold)
 }
 // Offer a real match, even after the player moves a piece or uses another seal.
 function sealPair(){
@@ -5822,9 +5889,12 @@ function work(){
  paper(11,646,368,37,14,'#fff7e6')
  if(s.reserve?.length)txt('待放回 '+s.reserve.length+' 件',195,665,14)
  else if(bill&&need!=null){
-  const remain=remaining(s,bill)
+  const remain=remaining(s,rare(need)?{items:[need]}:bill)
   icon(makerOf(need),35,665,.86)
-  txt(remain?'约缺 '+remain+' 份基础材料':'材料齐了，合成后可交付',56,666,14,ink,true,'left')
+  if(rare(need)){
+   const hint=remain?names[makerOf(need)]+' 1/8 · 缺'+names[chain(need)[0]]+' ×'+remain:'材料齐了，合成'+names[need]+'吧'
+   note(hint,56,666,14,'#744583','left',190)
+  }else note(remain?'约缺 '+remain+' 份基础材料':'材料齐了，合成后可交付',56,666,14,ink,'left',190)
   const ok=canSwap(s)&&!openingOrder(s)
   if(!openingOrder(s))btn(ok?'免费换单':'再交 '+Math.max(1,3-(s.delivered-s.swapAt))+' 单可换',252,650,120,31,()=>ok?modal='swap':msg('每交付 3 单可换一次'),ok?gold:peach,13)
  }else if(bulk>=0){
@@ -5847,7 +5917,7 @@ function work(){
   icon(item,48,735,1.28)
   txt(names[item]+(rare(item)?' · 珍藏 ':'  Lv.')+(rank(item)+1),81,722,15,ink,true,'left')
   const gate=mergeGate(item,s.level)
-  const detail=gate===-1?(rare(item)?'满阶 · 可换两份药和罐头':'最高阶 · 可交给小镇收购'):gate>0?'工作室 Lv.'+gate+' 可合成'+names[chain(item)[rank(item)+1]]:'合成可得'+names[chain(item)[rank(item)+1]]
+  const detail=gate===-1?(rare(item)?'满阶 · 可交单或义卖':'最高阶 · 可交给小镇收购'):gate>0?'工作室 Lv.'+gate+' 可合成'+names[chain(item)[rank(item)+1]]:'合成可得'+names[chain(item)[rank(item)+1]]
   note(detail,81,746,13,gate>0?'#af472b':ink,'left',185)
   const high=rank(item)>=7
   btn(rare(item)&&rank(item)>0?'义卖 / 出售':high?'收购报价':!units(item)?'回收':'出售 +'+units(item),274,714,96,40,()=>{
@@ -5858,8 +5928,9 @@ function work(){
   },gold,14)
  }else{
   if(bill){
-   txt(people[bill.client]+' · '+bill.items.map(n=>names[n]).join(' + '),87,723,14,ink,true,'left')
-   txt(need==null?'做好啦，点绿色按钮交付':chain(need).slice(Math.max(0,rank(need)-2),rank(need)+1).map(v=>names[v]).join(' → '),87,747,12,ink,false,'left')
+   note(people[bill.client]+' · '+bill.items.map(n=>names[n]).join(' + '),87,723,14,ink,'left',182)
+   const route=need==null?'做好啦，点绿色按钮交付':chain(need).slice(rare(need)?0:Math.max(0,rank(need)-2),rank(need)+1).map(v=>names[v]).join(' → ')
+   note(route,87,747,12,rare(need)?'#744583':ink,'left',182)
   }else if(lastMaker>=0){
    const bin=refill(s,lastMaker)
    txt(names[lastMaker]+'  '+bin.left+' / '+capacity(s),88,723,15,ink,true,'left')
@@ -6230,6 +6301,7 @@ function fluffy(label,x,y,j,fn){
   }else if(label==='击掌'||label==='挠下巴')hand(0,-9,.65)
   else if(toyBox.includes(label))tinyToy(label,0,-8,.73)
   else if(label==='扑蝶')butterfly(0,-9,.15)
+  else if(label==='诊所'||label==='照护')sticker(8,0,-9,31,-4)
   else if(map[label]!=null)icon(map[label],0,-9,.8)
   else if(label==='打盹')txt('Z ᶻ',0,-9,17)
   else if(label==='翻滚')txt('↻',0,-9,24)
@@ -6392,12 +6464,16 @@ function care(){
    oval(u,v,10,10,'#fff4e2b0');paw(u,v,.62,red)
   }
   if(held){
-   const r=24+2*Math.sin(t*9)
+   const r=(food===14?34:24)+2*Math.sin(t*9)
    path(ready?'#7bb280':'#fff6e5',()=>c.arc(x,y,r,0,Math.PI*2),2.4)
   }
   btn('‹ 换一换',148,subMenuTop(),94,32,()=>openMenu('root'),milk,13)
   if(!held){oval(x,y+4,29,29,'#a76d482b');oval(x,y,29,29,'#fffbf2ed')}
-  if(food!=null)icon(food,x,y,1.34)
+  if(food===14&&medicineArt?.ready){
+   const turn=held?bound((x-tool.start[0])/115,-1,1):-.33
+   oval(x+1,y+(held?33:22),held?21:16,4,'#80442233')
+   medicineBottle(x,y+(held?0:Math.sin(t*3)*1.6),held?64:52,turn,held?turn*12:-5)
+  }else if(food!=null)icon(food,x,y,1.34)
   else if(toyBox.includes(mode))tinyToy(mode,x,y,1.17,tool.done?((t-since)/duration(mode))%1:0,tool.done)
   else if(mode==='扑蝶')local(x,y,1.38,()=>butterfly(0,0,t*.17))
   else if(mode==='玩球')icon(4,x,y,1.46)
@@ -6497,7 +6573,7 @@ let recipePage=0
 function recipes(){
  until=0
  sheet('工作室  ·  Lv.'+s.level,608)
- ;['零食 · 玩具','点心 · 装扮','珍藏义卖'].forEach((name,j)=>btn(name,37+j*107,147,101,36,()=>recipePage=j,j===recipePage?gold:peach,14))
+ ;['零食 · 玩具','点心 · 装扮','珍藏配方'].forEach((name,j)=>btn(name,37+j*107,147,101,36,()=>recipePage=j,j===recipePage?gold:peach,14))
  const goal=levelGoals[s.level],cost=levelFees[s.level]
  const available=makerCount(s),newMaker=s.level<3&&available===s.level+1?generators[available]:null
  if(recipePage===2){
@@ -6516,7 +6592,7 @@ function recipes(){
    c.restore()
    if(j>=available)note('Lv.'+makerLevel[j],63,y+20,11,nut)
   })
-  txt('同款两件升阶，二阶起可义卖换罐头或药品',195,522,13,'#744583')
+  note(s.collectorThanks?'二阶起可交单，也可义卖换罐头或药品':'交满 4 单开始收二阶珍藏，首单送药品',195,522,13,'#744583')
  }else{
   txt('两件同款合一件 · 八阶起可单独收购',195,207,14)
   for(let j=0;j<2;j++)tracks[recipePage*2+j].forEach((n,k)=>{
@@ -6533,7 +6609,7 @@ function recipes(){
   box(39,458,312,67,16,'#f6e7fd')
   for(let j=0;j<2;j++)icon(rareIds[recipePage*2+j],66+j*39,491,.98)
   txt('1/8 概率发现珍藏品',231,478,14,'#744583')
-  txt('查看珍藏义卖  ›',231,503,13,'#744583')
+  txt('查看珍藏配方  ›',231,503,13,'#744583')
   hit(39,458,312,67,()=>recipePage=2)
  }
  if(newMaker!=null){
