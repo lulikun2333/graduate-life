@@ -1816,7 +1816,8 @@ if(!location.hash)history.replaceState(null,'','#rescue')
 let firstVisit=!location.hash
 try{if(firstVisit&&localStorage.getItem('cat-yard/'+'friends-rescue-2'))firstVisit=false}catch(e){}
 const voiceDemo=location.hash==='#voices'
-const liftDemo=voiceDemo||location.hash==='#lift'
+const faceDemo=location.hash==='#faces'
+const liftDemo=faceDemo||voiceDemo||location.hash==='#lift'
 const orchardDemo=location.hash==='#orchard'
 const notesDemo=location.hash==='#notes'
 const pawsDemo=location.hash==='#paws'||notesDemo
@@ -1942,6 +1943,73 @@ if(ready(s))modal="handover"
 let notePage=0,askReader=notesDemo
 if(notesDemo)modal='notes'
 if(voiceDemo)modal='voices'
+if(faceDemo)modal='faces'
+// Standalone, non-saving web sampler. The game uses the same procedural faces.
+let modelIndex=0,faceIndex=0,selectedAt=0,stamps=null,albumCat=-1,albumShot='',albumFrame=null
+const cues=[
+ '刚刚离开地面，眼睛一下就圆了。','抱稳了，亲人的小猫会放松下来。','还没熟透，目光先溜到一边。',
+ '躲开两步，又偷偷看你一眼。','四只爪子一起使劲，扭身挣开。','压低耳朵哈气，先让它静一静。',
+ '下巴挠到位了，眼睛弯成月牙。','歪头眨眨眼，偶尔只眨一边。','洗完脸，忘了把舌尖收回去。',
+ '逗猫棒往哪儿晃，眼睛就跟到哪儿。','伸个懒腰，打一个长长的哈欠。','趴下来打盹，嘴巴微微张开。'
+]
+function sampleFaces(){
+ const expressions=Object.keys(faceNames)
+ dimYard()
+ const i=modelIndex,key=expressions[faceIndex],age=t-selectedAt
+ const change=(k,j)=>{modelIndex=(k+cats.length)%cats.length;faceIndex=(j+expressions.length)%expressions.length;selectedAt=t;sound('slide')}
+ if(!previewImage)previewImage=makeTurntable()
+ if(albumCat!==i){
+  stamps??=document.createElement('canvas')
+  stamps.width=4*148;stamps.height=3*140
+  const ctx=stamps.getContext('2d')
+  for(let n=0;n<expressions.length;n++){
+   const img=previewImage(i,0,.45,null,look(expressions[n]))
+   ctx.drawImage(img,101,43,307,299,n%4*148,Math.floor(n/4)*140,148,140)
+  }
+  albumCat=i;albumShot=''
+ }
+ paper(18,37,354,704,22)
+ stitch(25,44,340,690,18)
+ tape(195,39,-3,80,true)
+ note('猫咪表情册',195,82,23)
+ exitBadge(334,79,()=>{location.hash='lift'})
+ const title=cats[i][0]+'  ·  '+cats[i][1]
+ box(118,103,154,28,14,'#e9efcc')
+ note(title,195,117,15,leafInk)
+ box(37,142,316,220,19,wash(0,142,0,360,'#ffedce','#fff8e7','#fbe2b9'))
+ oval(195,319,80,11,'#b7773f42')
+ const frame=Math.floor(age*14),delay=smoothStep(age/.26)
+ const angle=.25+.19*Math.sin(.07*frame+.75)*delay
+ const phase=.5+.5*Math.sin(frame*.28),stare=key==='focus'
+ const face=look(key,.62+.38*delay,0,stare?2*phase-1:0,stare?Math.cos(frame*.28):0)
+ const tag=[i,key,frame].join('/')
+ if(albumShot!==tag){
+  albumFrame=previewImage(i,0,angle,null,face)
+  albumShot=tag
+ }
+ // The same surface is reused unless the player changes the model or expression.
+ const img=albumFrame
+ const z=1.12+.03*Math.sin(18*age)*(1-smoothStep(age/.34))
+ c.drawImage(img,195-111.72*z,319-153.02*z,223.44*z,194.04*z)
+ hit(95,150,200,208,()=>change(i,faceIndex+1))
+ for(const side of [-1,1]){
+  const x=195+side*131
+  oval(x,246,17,17,ivory);caret(x,246,side,nut,5,2.3)
+  hit(x-24,213,48,66,()=>change(i+side,faceIndex))
+ }
+ note((i+1)+' / '+cats.length,195,342,12,'#9b694a')
+ txt(cues[faceIndex],195,383,14,nut,false)
+ for(let j=0;j<expressions.length;j++){
+  const x=38+j%4*80,y=405+Math.floor(j/4)*83,on=faceIndex===j
+  box(x,y,74,76,13,on?'#ffdf9c':'#fbf0de')
+  trim(x,y,74,76,13,on?'#c2803c':'#ebd5ad',on?1.7:.8)
+  c.drawImage(stamps,148*(j%4),140*Math.floor(j/4),148,140,x+10,y+3,54,51)
+  txt(faceNames[expressions[j]],x+37,y+62,13,on?nut:'#755740',on)
+  hit(x-1,y-1,77,79,()=>change(i,j))
+ }
+ journalButton('去小院试试抱猫  ›',84,669,222,()=>{location.hash='lift'})
+}
+
 function sampleNotes(){
  if(askReader){
   askReader=false
@@ -2763,12 +2831,6 @@ function eatMeal(i,x,y,z,q){
  oval(X,y-3,102,13,'#79432d32')
  if(depth<=.3)openCan(cx,cy,r)
  drawTurntable(i,X,y,z,'idle',0,r)
- if(r.lick>.02&&Math.cos(angle-1.21)>.36){
-  const [mx,my]=pet.surface.lip
-  const tx=X+mx*scale,ty=y-z*56+my*scale
-  oval(tx,ty+3,4.3*r.lick,6*r.lick,'#b8584e')
-  oval(tx,ty+4,3.2*r.lick,4.6*r.lick,'#ff9d92')
- }
  if(depth>.3)openCan(cx,cy,r)
  if(q>.8)txt('♥',X+60,319-26*(q-.8)/.2,23*Math.sin(Math.PI*(q-.8)/.2),red)
  const b=pet.bounds
@@ -2888,6 +2950,176 @@ function aimMatrices(pose,r){
   }
  }
 }
+// Eyes, muzzle and blush share the head's material coordinates. Local x is
+// across the cheeks and local y runs down from the brow (100 units per metre).
+const faceNames={
+ startle:'吓一跳',smile:'笑开花',shy:'脸红红',peek:'偷瞄',
+ squeeze:'使劲挣',fierce:'露小牙',bliss:'眯眼笑',wink:'眨一只眼',
+ blep:'吐舌尖',focus:'盯住了',yawn:'打哈欠',sleep:'睡熟了'
+}
+function look(mood,amount=1,blink=0,ex=0,ey=0){
+ const snap=(x,n)=>Math.round(x*n)/n
+ return {mood,amount:snap(bound(amount,0,1),10),blink:snap(bound(blink,0,1),6),
+  ex:snap(bound(ex,-1,1),8),ey:snap(bound(ey,-1,1),8)}
+}
+function heldLook(a,age,pan=0,tilt=0){
+ const type=temperament(a),snug=a.love>=60
+ const side=Math.sin(age*2.14),beat=Math.max(0,age-.48)%5.6
+ const blink=1-smoothStep(Math.min(Math.abs(beat-.10),Math.abs(beat-1.5),Math.abs(beat-4.15))/.11)
+ if(age<.48)return look('startle',.64+.36*Math.sin(age*6.54),blink,pan,-.72)
+ const sleepy=a.hp<=40
+ let mood=sleepy?'sleep':snug||type===0?'smile':type===2?'peek':'shy'
+ if(!sleepy&&beat>1.5){
+  if(snug)mood=beat<2.25?'wink':beat<4.15?'bliss':'blep'
+  else if(type===0)mood=beat<3.8?'bliss':'shy'
+  else if(type===1)mood=beat<3.6?'bliss':'peek'
+  else if(beat>3.35)mood='shy'
+ }
+ return look(mood,1,blink,pan*.7+side*.55,tilt*.45)
+}
+function resistingLook(a,q){
+ if(q<.19)return look('startle',.6+q*2,0,0,-.85)
+ if(q>=.75)return look(q<.88?'squeeze':'peek',smoothStep((1-q)/.11),0,-.9,0)
+ const hiss=a.mad||temperament(a)===2
+ return look(hiss?'fierce':q<.45||q>.60?'squeeze':'peek',.86+.14*Math.cos(28*q),0,Math.sin(q*14),-.3)
+}
+function actionLook(name,q,r){
+ if(r?.meal){
+  if(r.lick>.025)return look('blep',r.lick,.9*r.lick)
+  return null
+ }
+ const aim=r?.source?.mode,watch=aim&&['玩球','逗猫棒','扑蝶','萤火虫','摇铃','纸团','泡泡'].includes(aim)
+ if(watch&&r.strength>.12)return look('focus',r.strength,0,r.ex,r.ey)
+ if(r?.scratch>.05)return look('bliss',r.scratch)
+ const f=smoothStep(q/.17)*smoothStep((1-q)/.2)
+ if(f<.04)return null
+ const mode=({rub:'bliss',bump:'smile',knead:'bliss',curious:'wink',blink:'bliss',
+  wave:'wink',leaf:'focus',ball:'focus',jump:'focus',listen:'startle',
+  roll:'smile',stretch:'yawn',groom:'blep',sleep:'sleep',dodge:'shy',peek:'peek',
+  scratch:'squeeze',sniff:'focus',angry:'fierce',flatten:'fierce',hiss:'fierce'})[name]
+ if(!mode)return null
+ if(name==='groom')return look('blep',f*(.65+.35*Math.cos(q*24)),.84*f)
+ if(name==='stretch')return look('yawn',f*Math.sin(Math.PI*q))
+ if(name==='scratch')return look('squeeze',f*.75)
+ if(name==='sniff')return look('focus',f,0,Math.sin(6.28*q),.8)
+ return look(mode,f,0,r?.ex??(name==='peek'?-1:0),r?.ey??(name==='listen'?-.85:0))
+}
+// Precompute the patch only once. Include the white bib under the mouth,
+// and leave the original whiskers, coat patches and health markings intact.
+function muzzleMap(v,tri){
+ const uv=new Float32Array(v.length/7),front=new Float32Array(v.length/14)
+ for(let j=0,k=0;j<v.length;j+=14,k++){
+  const x=v[j]-.59,y=v[j+1]
+  uv[k*2]=140+200*(x*.352+y*.936)
+  uv[k*2+1]=200*(1.5-v[j+2])
+  front[k]=x*.936-y*.352
+ }
+ const patch=new Uint8Array(tri.length/4)
+ for(let j=0;j<tri.length;j+=4){
+  const a=tri[j],b=tri[j+1],c=tri[j+2]
+  if(front[a]+front[b]+front[c]<1.83)continue
+  const x=Math.abs((uv[2*a]+uv[2*b]+uv[2*c])/3-140),y=(uv[2*a+1]+uv[2*b+1]+uv[2*c+1])/3
+  if(x>150||y< -10||y>180)continue
+  let mat=tri[j+3]
+  if(mat===4&&x<119||mat>=9&&mat<=13)mat=x<46?1:0
+  patch[j>>2]=1+mat
+ }
+ return {uv,patch}
+}
+function facePainter(){
+ const paper=document.createElement('canvas')
+ paper.width=280;paper.height=170
+ const c=paper.getContext('2d',{willReadFrequently:true})
+ let last='',pixels
+ return (i,stage,face)=>{
+  const {mood,amount:f,ex,ey,blink}=face
+  const key=[i,stage,mood,f,ex,ey,blink].join('/')
+  if(key===last)return pixels
+  last=key
+  const coat=coatColors[i].split(' '),ink='#'+coat[4],dark=i===9
+  const tired=stage<2
+  const bright=mood==='startle'||mood==='focus',tense=mood==='squeeze'||mood==='fierce'
+  const grin=mood==='smile'||mood==='bliss',shy=mood==='shy',asleep=mood==='sleep'||mood==='yawn'
+  const pout=mood==='peek',tongue=mood==='blep'
+  const line=(width,pts,color=ink)=>{
+   c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(pts[0],pts[1])
+   for(let k=2;k<pts.length;k+=4)c.quadraticCurveTo(pts[k],pts[k+1],pts[k+2],pts[k+3])
+   c.stroke()
+  }
+  const dot=(x,y,rx,ry,col=ink)=>{
+   c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2);c.fillStyle=col;c.fill()
+  }
+  c.save();c.clearRect(0,0,280,170);c.scale(2,2);c.translate(70,0)
+  c.lineCap='round';c.lineJoin='round'
+  for(const side of [-1,1]){
+   c.save();c.scale(side,1)
+   // A softer blush, with two short hatch marks when especially pleased.
+   const warm=grin||shy||mood==='wink'||tongue
+   c.globalAlpha=(tired?.32:.78)*(tense?.5:1)
+   dot(52,50,9+(warm?3*f:0),4+(warm?2.2*f:0),'#'+coat[3])
+   c.globalAlpha=1
+   if(warm&&f>.5&&!tired)for(const x of [48,54])line(2.1,[x,52,x+1,50,x+2,48],'#fff3d0')
+   const eyeShut=asleep||grin||mood==='squeeze'||mood==='wink'&&side===-1
+   const close=Math.max(blink,eyeShut?f:0)
+   const gaze=shy?-.8:pout?-.99:ex
+   const x=36.7+(eyeShut?0:side*gaze*4.9),y=34+(shy?4:ey*4.7)*f
+   if(close>.68){
+    const bend=asleep||blink>.68&&!eyeShut?9:-12
+    if(mood==='squeeze')line(5.5,[x+9,25,x-2,31,x-10,35,x-2,37,x+9,42])
+    else line(5.8,[x-11,y+2,x,y+2+bend,x+11,y+2])
+   }else{
+    const big=(bright?1:mood==='wink'||tongue?.6:shy?.3:0)*f
+    const rx=8.3+big*4.6+close*2.8,ry=(tired?8:11.3)+big*3.6
+    const h=Math.max(2.4,ry*(1-close)*(1-(pout?(side<0?.08:.66):mood==='fierce'?.15:0)*f))
+    c.save();c.translate(x,y)
+    if(mood==='fierce'||pout)c.rotate((pout?.1:-.38)*f)
+    dot(0,0,rx,h)
+    if(h>6&&f>.2&&!tense){
+     if(dark)dot(0,.6,rx*.74,h*.82,'#443842')
+     dot(-side*rx*.32,-h*.39,rx*.29,h*.24,'#fffef2')
+     if(big>.5)dot(side*rx*.36,h*.39,1.65,1.65,'#ffdea3')
+    }
+    c.restore()
+   }
+   if(f>.25){
+    if(mood==='fierce')line(4.6,[23,27,34,22,47,15])
+    else if(tired||pout)line(3.7,[26,16,33,20,43,20])
+    else if(shy)line(3.4,[28,20,35,15,42,17])
+    else if(mood==='startle')line(3.6,[28,13,35,8,43,12])
+   }
+   c.restore()
+  }
+  // The mouth opens below the centre of the muzzle. Its rim uses the coat ink.
+  const mouth=dark?'#513445':'#6d382d'
+  if(mood==='startle'||asleep){
+   const gap=(mood==='yawn'?16:mood==='sleep'?3.3:7.8)*f
+   dot(0,49+gap*.37,4+gap*.41,2.9+gap,ink)
+   if(gap>3)dot(0,49+gap*.37,1.1+gap*.41,gap,mouth)
+   if(gap>8)dot(0,49+gap*.9,gap*.38,gap*.32,'#fa9788')
+  }else{
+   const wide=tense||mood==='smile'||tongue
+   if(wide&&f>.12){
+    const h=(tongue?13:tense?16:14)*f
+    if(tongue){
+     dot(0,51+h*.44,8,h*.87,ink);dot(0,50+h*.44,5.4,h*.76,'#fc9384')
+    }else{
+     dot(0,51+h*.32,12,h*.76+1,ink);dot(0,51+h*.32,9,h*.73,mouth)
+     if(h>6)dot(0,51+h*.69,6.4,h*.29,'#fa907f')
+
+    }
+   }
+   const down=(pout||tired&&!grin)&&!wide
+   if(down)line(4.4,[-11,53,0,44,11,53])
+   else line(4.7,[-15,46,-9,55,0,47,9,55,15,46])
+   if(mood==='fierce'&&f>.52)for(const d of [-1,1]){
+    c.beginPath();c.moveTo(2*d,50);c.lineTo(10*d,50);c.lineTo(6*d,58);c.fillStyle='#fffefa';c.fill()
+   }
+  }
+  c.restore()
+  pixels=new Uint32Array(c.getImageData(0,0,280,170).data.buffer)
+  return pixels
+ }
+}
 // Render the selected resident from the same skinned mesh as the yard sprites.
 let rotation=0,turnDrag=null,previewImage=null
 function resetAngle(){chase=null;rotation=0;turnDrag=null}
@@ -2904,23 +3136,24 @@ function makeTurntable(){
   return false
  }
  const depth=new Float32Array(W*H),projected=new Float32Array(4*v.length/14),B=new Float32Array(12)
+ const {uv,patch}=muzzleMap(v,tri),paint=facePainter()
  let last=''
- return function(i,f,angle,r){
+ return function(i,f,angle,r,face=null){
   const stage=healthOf(i),key=stage+'/'+i+'/'+f+'/'+angle
-  if(!r&&key===last)return image
-  last=r?'':key
+  if(!r&&!face&&key===last)return image
+  last=r||face?'':key
+  const mask=face?paint(i,stage,face):null
   const pose=mats.slice(f*156,f*156+156)
   if(r?.squirm!=null)squirmPose(pose,r.squirm)
   else if(r?.landing!=null)landPose(pose,r.landing)
   else if(r)aimMatrices(pose,r)
+  if(r?.held!=null)carryPose(pose,r)
   if(r?.meal)mealBones(pose,r)
+  // The old blink bone squashes the skin beneath the eyes. Give the new lids
+  // the unsquashed head surface and let the expression handle gaze and blinks.
+  if(mask)pose.copyWithin(60,24,36)
   const plant=Math.min(1,Math.max(0,1-(1-pose[154])/.19))
   const pal=healthSkins[i][stage],u=Math.cos(.76+angle),w=Math.sin(.76+angle),l=.172,h=Math.sqrt(1-l*l)
-  if(r?.meal){
-   const lip=j=>pose[j]*1.405-pose[j+1]*.306+pose[j+2]*1.016+pose[j+3]
-   const x=lip(24)+.14,y=lip(28),z=lip(32)-1.14
-   image.lip=[x*u+y*w,(x*w-y*u)*l-z*h]
-  }
   // The jaw follows the actual head bone, including pitch and orbit.
   const chin=j=>pose[j]*1.31-pose[j+1]*.27+pose[j+2]*.81+pose[j+3]
   const JX=chin(24)+.14,JY=chin(28),JZ=chin(32)-1.14
@@ -2943,14 +3176,14 @@ function makeTurntable(){
     const blend=leg[index+6]*plant
     if(blend)for(let n=0;n<12;n++)B[n]+=(pose[120+n]-B[n])*blend
    }
-   if(r&&v[j+6]===5){
+   if(!mask&&r&&v[j+6]===5){
     const amount=r.strength*v[j+10]
     const side=(X-.59)*.352+Y*.936
     const lateral=.058*amount*r.ex
     X+=lateral*(.352-side*.9);Y+=lateral*(.936+side*.35)
     Z-=.046*amount*r.ey
    }
-   if(stage<3&&X>1.11&&Z>.85&&Z<1.18){
+   if(!mask&&stage<3&&X>1.11&&Z>.85&&Z<1.18){
     const side=Math.abs((X-.59)*.352+Y*.936)
     if(side<.21)Z-=[.061,.042,.018][stage]*smoothStep((.21-side)/.09)*smoothStep(side/.127)*smoothStep((.17-Math.abs(Z-1))/.092)
    }
@@ -2964,6 +3197,7 @@ function makeTurntable(){
   const P=projected
   for(let j=0;j<tri.length;j+=4){
    const A=tri[j]*4,F=tri[j+1]*4,G=tri[j+2]*4
+   const mapped=mask&&patch[j>>2],base=mapped?16*mapped:16+16*tri[j+3]
    const x=P[A],y=P[A+1],a=P[F]-x,b=P[G]-x,c=P[F+1]-y,d=P[G+1]-y,det=a*d-b*c
    if(Math.abs(det)<.00001)continue
    const left=Math.max(0,Math.ceil(Math.min(x,P[F],P[G]))),right=Math.min(W-1,Math.floor(Math.max(x,P[F],P[G])))
@@ -2974,13 +3208,21 @@ function makeTurntable(){
     const z=f0*P[A+2]+f1*P[F+2]+f2*P[G+2],k=Y*W+X
     if(depth[k]>z)continue
     depth[k]=z
-    rgba[k]=pal[16+16*tri[j+3]+Math.min(15,Math.max(0,(f0*P[A+3]+f1*P[F+3]+f2*P[G+3])|0))]
+    if(mapped){
+     const U=Math.floor(f0*uv[A/2]+f1*uv[F/2]+f2*uv[G/2])
+     const V=Math.floor(f0*uv[A/2+1]+f1*uv[F/2+1]+f2*uv[G/2+1])
+     if(U>=0&&U<280&&V>=0&&V<170){
+      const color=mask[V*280+U]
+      if(color>>>24>108){rgba[k]=color|0xff000000;continue}
+     }
+    }
+    rgba[k]=pal[base+Math.min(15,Math.max(0,(f0*P[A+3]+f1*P[F+3]+f2*P[G+3])|0))]
    }
   }
   for(let k=3*W;k<rgba.length-3*W;k++)if(!rgba[k]&&(depth[k-3]>-10||depth[k+3]>-10||depth[k-3*W]>-10||depth[k+3*W]>-10||depth[k+2*W-2]>-10||depth[k+2*W+2]>-10||depth[k-2*W-2]>-10||depth[k-2*W+2]>-10))rgba[k]=pal[1]
   // Draw the open mouth in head coordinates, with depth testing for side and back views.
   const hissFrame=(f-poses.hiss[0])/poses.hiss[1]
-  if(hissFrame>=0&&hissFrame<1){
+  if(!mask&&hissFrame>=0&&hissFrame<1){
    const open=smoothStep(hissFrame/.18)*smoothStep((1-hissFrame)/.42)
    if(open>.045){
     const tooth=0xffeffbff,tongue=0xff869cea
@@ -3007,13 +3249,14 @@ function makeTurntable(){
  }
 }
 function drawTurntable(i,x,y,z,name,q,r){
+ const face=actionLook(name,q,r)
  const accent=extraPose(name,q)
  if(accent)r={body:0,strength:1,head:0,pitch:0,ex:0,ey:0,source:{mode:name},...r,...accent}
  ;[name,q]=fancyBeat(name,q)
  const [base,count]=poses[name],f=base+Math.min(count-1,Math.max(0,Math.floor(count*q)))
  const width=4.56*49*z,height=3.96*49*z
  if(!previewImage)previewImage=makeTurntable()
- const img=previewImage(i,f,rotation+(r?r.body*r.strength:0),r)
+ const img=previewImage(i,f,rotation+(r?r.body*r.strength:0),r,face)
  c.drawImage(img,x-width/2,y-z*56-height/2,width,height)
  pet.jaw=[x+img.jaw[0]*49*z,y-z*56+img.jaw[1]*49*z]
  pet.surface=img;pet.bounds=[x-width/2,y-z*56-height/2,width,height]
@@ -3057,7 +3300,7 @@ function squirmPose(pose,q){
 }
 function drawSquirm(a,x,y,z,dir,q,twist){
  if(!previewImage)previewImage=makeTurntable()
- const img=previewImage(a.i,0,-.19*twist,{squirm:q,strength:0,ex:0,ey:0})
+ const img=previewImage(a.i,0,.14-.19*twist,{squirm:q,strength:0,ex:0,ey:0},resistingLook(a,q))
  local(x,y-56*z,z,()=>{
   c.scale(dir,1)
   c.drawImage(img,-111.72,-97.02,223.44,194.04)
@@ -3083,6 +3326,58 @@ function turnInput(kind){
   turnDrag=null
  }
  frame();return true
+}
+// Use the live rig for the one cat being carried or touched. All other yard
+// residents keep using their inexpensive baked frames.
+function carryPose(pose,r){
+ const age=r.held,up=smoothStep(age/.21),sway=Math.sin(3.2*age-.6)
+ const tuck=up*(1-smoothStep((age-.20)/.48))
+ const relaxed=up*(1-tuck)
+ // A startled kitten draws the paws in. As its weight settles the hind
+ // legs hang lower, and the forepaws rock slightly out of phase.
+ for(const j of [8,9,10,11,12]){
+  const front=j>=10,side=j===8||j===11?1:-1,offset=j*12
+  const swing=up*(.042*side*sway-.105*r.ex)
+  pose[offset+3]+=swing+(front?-.085:.061)*tuck
+  pose[offset+11]+=.13*tuck-(front?.072:.105)*relaxed+.022*up*side*sway
+ }
+ // Let the tip trail behind the drag instead of holding the tail rigid.
+ for(const j of [3,4]){
+  pose[12*j+7]+=(j===3?.068:.153)*up*Math.sin(age*3.2-j*.5)
+  pose[12*j+11]-=(j===3?.025:.096)*up*(.6+.4*Math.cos(3.2*age))
+ }
+}
+function drawHeld(b,x,y,z){
+ const {a,dir}=b,age=Math.max(0,t-b.liftedAt)
+ const dt=bound(t-b.motionAt,0,.1),follow=1-Math.exp(-dt*12)
+ const aim=(v,w)=>Math.tanh((v-w)/Math.max(3,dt*365))
+ b.pan+=follow*(aim(px,b.handX)-b.pan)
+ b.tilt+=follow*(aim(py,b.handY)-b.tilt)
+ if(dt){b.handX=px;b.handY=py;b.motionAt=t}
+ const pan=b.pan*dir,tilt=b.tilt,up=smoothStep(age/.3),sway=Math.sin(age*3.2)
+ const r={source:{mode:'抱起'},strength:1,ex:pan,ey:tilt,
+  head:-.19*up+.18*pan+.07*sway,pitch:-.16+.13*tilt+.07*Math.sin(age*4.3),
+  tilt:-.075*sway-.105*pan,held:age}
+ if(!previewImage)previewImage=makeTurntable()
+ const img=previewImage(a.i,0,.11*up,r,heldLook(a,age,pan,tilt))
+ local(x,y-56*z+z*2.5*sway,z,()=>{
+  c.scale(dir,1);c.drawImage(img,-111.72,-97.02,223.44,194.04)
+ },.045*sway-.15*b.pan)
+}
+function drawYardLook(a,x,y,z,name,q,dir,spin,dt){
+ const face=dt==null?actionLook(name,q):look(dt<.13?'startle':a.love>=60?'bliss':'shy',smoothStep((.7-dt)/.21),1-smoothStep(Math.abs(dt-.2)/.078))
+ if(!face)return false
+ const [pose,phase]=fancyBeat(name,q),[base,count]=poses[pose]
+ // Climbing animations are sprite-only, they have no matrices in the live rig.
+ if(base>=poses.boundUp[0])return false
+ const f=base+bound(Math.floor(phase*count),0,count-1),extra=extraPose(name,q)
+ const r=extra?{source:{},strength:1,head:0,pitch:0,tilt:0,ex:0,ey:0,...extra}:null
+ if(!previewImage)previewImage=makeTurntable()
+ const img=previewImage(a.i,f,0,r,face)
+ local(x,y-56*z,z,()=>{
+  c.scale(dir,1);c.drawImage(img,-111.72,-97.02,223.44,194.04)
+ },spin)
+ return true
 }
 
 // Decoded greyscale values contain material and lighting from the 3D rig.
@@ -3785,7 +4080,7 @@ function beginLift(now){
  if(!carry||carry.held||carry.stroke||now-carry.at<.36)return
  const {a,k,dir,startX,startY,ox,oy}=carry
  if(canLift(a)){
-  carry.held=true
+  carry.held=true;carry.liftedAt=now;carry.handX=px;carry.handY=py;carry.pan=carry.tilt=0;carry.motionAt=now
   return
  }
  const type=temperament(a),upset=a.mad||type===2
@@ -3857,7 +4152,7 @@ function moveCat(kind){
    const target=treeHit(px,py)
    if(target){
     if(!colony.placeOnLevel(k,target.level,target.tree))msg('这里有猫啦，换个位置吧')
-   }else landing={k,time:Date.now()/1000}
+   }else landing={k,time:Date.now()/1000,held:true}
    save()
   }else if(!carry.stroke)tapCat(k)
   carry=null
@@ -4184,7 +4479,14 @@ function drawResidents(){
   const age=stroke?.k===k?t-stroke.time:10
   const rubbing=age<1.36
   const embellish=rubbing?stroke.variant:null
-  const draw=()=>yardCat(a,x-(part?.kind===2?6*dir:0),y-lift-(p.perch?.lift||0)-(part?[1,1,10,3][part.kind]:0),z,rubbing?flairPose(embellish)||({'蹭手':'rub','慢眨眼':'blink','侧身躲开':'dodge','哈气':'hiss'}[stroke.mode]||'angry'):pose,rubbing?age/1.36:q,dir,p.perch?.spin||0)
+  const draw=()=>{
+   const cx=x-(part?.kind===2?6*dir:0),cy=y-lift-(p.perch?.lift||0)-(part?[1,1,10,3][part.kind]:0)
+   const kind=rubbing?flairPose(embellish)||({'蹭手':'rub','慢眨眼':'blink','侧身躲开':'dodge','哈气':'hiss'}[stroke.mode]||'angry'):pose
+   const phase=rubbing?age/1.36:q,spin=p.perch?.spin||0
+   if(typeof drawYardLook==='function'&&(rubbing||dt<.7&&landing?.held)&&
+      drawYardLook(a,cx,cy,z,kind,phase,dir,spin,rubbing?null:dt))return
+   yardCat(a,cx,cy,z,kind,phase,dir,spin)
+  }
   if(part)drawTreeCat(x,y,part,draw)
   else draw()
   if(rubbing){
@@ -4294,7 +4596,8 @@ function heldCat(){
  oval(X,Y,60*z,11*z,'#88704955')
  c.save();c.setLineDash([5,5]);path('#fffef4',()=>c.ellipse(X,Y,58*z,12*z,0,0,Math.PI*2),2);c.restore()
  const u=bound(px+ox,Math.max(38,worldLeft()+colony.left(z)*zoom),Math.min(352,worldLeft()+colony.right(z)*zoom)),v=bound(py+oy-30,192,baseY+front*zoom-18)
- yardCat(a,u,v,z*zoom*1.08,'jump',.46+.035*Math.sin(t*5),dir,.055*Math.sin(t*5))
+ if(typeof drawHeld==='function')drawHeld(carry,u,v,z*zoom*1.11)
+ else yardCat(a,u,v,z*zoom*1.08,'jump',.46+.035*Math.sin(t*5),dir,.055*Math.sin(t*5))
  const target=treeHit(px,py)
  if(target){
   const label=target.level==null?'松手上爬架':target.level===0?'拍弹簧球':'放到'+partNames[treeParts(target.tree)[target.level-1].kind]
@@ -6980,6 +7283,7 @@ function diary(){
 }
 
 function overlay(){
+if(modal==='faces')return sampleFaces()
 if(modal==='notes')return sampleNotes()
 if(modal==='voices')return catRecord()
 if(modal==='rename')return nameSheet()
