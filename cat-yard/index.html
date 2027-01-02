@@ -653,6 +653,11 @@ function installGenerators(s){
   board[k]=n
  }
 }
+// Early rescue orders should not compete with an unlucky run of drops.
+// After handover the workshop returns to its normal level-based schedule.
+function boostPeriod(s){
+ return s.townStart&&!s.roomKey&&s.home.length>=3?4:[0,0,8,6][s.level]
+}
 function generate(s,from,random=Math.random){
  const n=s.board[from]
  const family=generators.indexOf(n)
@@ -671,8 +676,8 @@ function generate(s,from,random=Math.random){
  s.e--;s.made++
  if(s.delivered>=firstCollector)s.collectWork=Math.min(craftsPerRoot*12,(s.collectWork??2*craftsPerRoot)+1)
  // Rare drops never swallow a generator's next premium normal piece.
- const period=[0,0,8,6][s.level]
- if(random()<rareChance)s.board[best]=rareIds[family]
+ const period=boostPeriod(s)
+ if(random()<rareChance&&!(openingOrder(s)&&n===18&&s.made===1))s.board[best]=rareIds[family]
  else{
   bin.normal=(bin.normal||0)+1
   const boosted=period&&bin.normal>=period
@@ -2109,7 +2114,7 @@ const firstMorning=[
  [['我',1,'暖和一点了。慢慢来，|我不抱你。'],
   ['小禾',5,'它把脑袋凑过来了。|试着轻轻摸摸它吧。']],
  [['我',2,'爪子底下有截红毛线！|是绒绒最爱玩的那条吧？'],
-  ['小禾',5,'你回镇上开零食店，|隔壁工作室就借你，免租。|帮我把另外四只也找回来吧。']]
+  ['小禾',5,'去隔壁工作室接单吧！|赚够线球钱，先把绒绒找回来。']]
 ]
 const reunionWords=[
  '小禾把合照发到医院，奶奶回了语音：“五只，一只都没少！”',
@@ -2844,7 +2849,7 @@ function makeVoicePicker(){
   return bank[next]
  }
 }
-module.exports=function start(canvas,w,h,d,wx){
+module.exports=function start(canvas,w,h,d,wx,services=null){
 let c=canvas.getContext('2d');const W=390,H=Math.max(820,h*390/w),U=(H-780)/2,api=wx||null
 canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)
 if('imageSmoothingQuality' in c)c.imageSmoothingQuality='medium'
@@ -5193,13 +5198,13 @@ function stepBar(plan,x,y,w){
  hit(x+w-b-6,y,b+6,42,leadRescue)
 }
 function firstTicket(){
- const y=Math.max(72,deskTop()+42)
+ const y=Math.max(72,deskTop()+42),compact=y>94
  paper(110,y,265,188-y,11,'#fff9ed')
  tape(241,y,3,51,true)
  cat(1,161,154,.72)
- note('绒绒的线球',217,y+26,18,nut,'left')
- note('小禾订了一份鱼排',217,y+52,15,nut,'left')
- note('首单 18 + 零钱 10 = 28',217,y+76,13,'#996144','left')
+ note(compact?'交鱼排，买线球':'绒绒的线球',217,y+(compact?16:25),compact?16:18,nut,'left')
+ if(!compact)note('小禾订了一份鱼排',217,y+49,15,nut,'left')
+ note('首单 18 + 零钱 10 = 28',217,compact?y+38:158,13,'#996144','left',150)
  box(130,169,220,6,3,'#ecd6bb')
  box(130,169,220*Math.min(1,s.coin/28),6,3,leafFill)
 }
@@ -5234,7 +5239,7 @@ function guide(){
  if(seal>=0&&pair.length)pair.splice(1,0,seal)
  let text
  if(ticket(s,0).ready){
-  text='鱼排做好了！点绿色按钮交付';glow(12,161,84,31)
+  text='鱼排做好了！点左上角的绿色交付';glow(12,161,84,31)
  }else if(firstSpace(s)<0&&pair.length<2)text='棋盘满了，先合并或出售多余的棋子'
  else if(pair.length<2){
   const [x,y]=xy(s.board.indexOf(18))
@@ -5347,7 +5352,7 @@ function prologue(){
   panel(46,593,298,73,20)
   yarnClue(86,628,1)
   txt('小橘带回了红毛线',212,618,16)
-  txt('接一单，买只线球引绒绒回来',213,643,13,ink,false)
+  txt('合成鱼排交单，买线球引绒绒回家',213,643,13,ink,false)
   btn('去工作室接第一单',75,691,240,53,()=>openingAction(step),gold,17)
  }
  speaker(355,api?Math.max(56-U,32)+20:47)
@@ -7277,6 +7282,11 @@ function yardOptions(){
  txt('左右滑动空地，点边上的扫帚清路',195,394,15)
  txt('拖动物件换位置，长按纸箱可调大小',195,424,15)
  btn('回到橘树下',69,453,252,45,()=>{modal='';visit(0)},gold,15)
+ if(services){
+  const store=services.store
+  if(store.enabled)btn('云存档 · '+store.status,55,512,280,45,()=>store.menu(),mint,14)
+  else note('进度保存在本机',195,534,14,leafInk)
+ }
  btn(storyMode?'试玩版':'从头玩',69,512,252,45,()=>{save();location.hash=storyMode?'courtyard':'rescue';location.reload()},peach,15)
 }
 // Local navigation only. No page index, flag or copied story is saved.
@@ -7632,11 +7642,12 @@ function catSound(group,a,flair){
  if(group==='tin'||group==='scratch')return singCat(group,.62)
  singCat(pickVoice(group,a,flair),voiceBook[group][2])
 }
+let adPlaying=false
 function syncTheme(resume=false){
  // Allow autoplay where supported. A denied attempt waits for user input
  // instead of retrying every frame or muting unrelated sound effects.
  if(resume)themeBlocked=false
- const next=!themeBlocked&&!hidden&&modal!=='voices'&&!s.musicOff?themes[s.record?s.record-1:page===1?1:page===3||modal==='story'?2:0]:''
+ const next=!themeBlocked&&!hidden&&!adPlaying&&modal!=='voices'&&!s.musicOff?themes[s.record?s.record-1:page===1?1:page===3||modal==='story'?2:0]:''
  if(next===playing&&!(next&&resume&&player[next]?.paused))return
  if(playing&&playing!==next&&player[playing])player[playing].pause()
  playing=next
@@ -8428,7 +8439,7 @@ function work(){
   }else if(lastMaker>=0){
    const bin=refill(s,lastMaker)
    txt(names[lastMaker]+'  '+bin.left+' / '+capacity(s),88,723,15,ink,true,'left')
-   const boost=[0,0,8,6][s.level]
+   const boost=boostPeriod(s)
    note('珍藏 '+rareRate+'  ·  '+(boost?'普通再做 '+(boost-(bin.normal||0))+' 次出二阶':'每 '+stockInterval(lastMaker)/1000+' 秒补 1 份'),87,747,12,nut,'left',185)
   }else{
    txt('点金色底座的生成器制作',87,723,15,ink,true,'left')
@@ -9190,10 +9201,17 @@ function energyGuide(){
   msg('吃掉牛角包，体力 +'+snackReward)
  }
  const photo=()=>{go(0);takingPhoto=true}
+ const video=services?.reward.enabled&&s.e===0&&!(s.adDay>=dayNo())
+ if(video){
+  const watch=()=>services.reward.watch(s,dayNo,()=>{
+   save();services.store.flush();modal='';msg('看完视频，体力 +20')
+  },v=>{adPlaying=v;syncTheme(!v)})
+  journalButton('看完广告，体力 +20',60,packed||pending?524:464,270,watch,!packed&&!pending)
+ }
  if(packed||pending)journalButton(packed?'吃一个，体力 +20':'去猫窝收点心',60,464,270,packed?use:openNest)
- else if(!canShare)journalButton('知道啦',60,464,270,()=>modal='')
+ else if(!canShare&&!video)journalButton('知道啦',60,464,270,()=>modal='')
  if(canShare)journalButton('拍照分享，体力 +'+photoReward,60,packed||pending?524:464,270,photo,!packed&&!pending)
- if(!canShare||!packed&&!pending)note(!api&&s.photoDay>=dayNo()?'今天的分享奖励已领，仍可拍照':s.roomKey?'每分钟恢复 1 点，3 小时 20 分钟回满':'每 2 分钟恢复 1 点体力',195,550,14,leafInk)
+ if(!(canShare||video)||(!packed&&!pending))note(!api&&s.photoDay>=dayNo()?'今天的分享奖励已领，仍可拍照':s.roomKey?'每分钟恢复 1 点，3 小时 20 分钟回满':'每 2 分钟恢复 1 点体力',195,550,14,leafInk)
 }
 function interact(mode,n){
 const a=s.home[id],name=called(a.i),[,trait,fav]=cats[a.i],requested=mode
@@ -10032,7 +10050,7 @@ function cell(){
  return page===1&&!modal&&x>=0&&x<columns&&y>=0&&y<rows?y*columns+x:-1
 }
 function event(e,kind){
-if(viewingPhoto)return
+if(viewingPhoto||adPlaying)return
 if(!kind){unlocked=true;syncTheme(true)}
 if(entry)return
 let p=api?e.changedTouches[0]:e;if(!p)return
@@ -10072,7 +10090,7 @@ if(!reading&&modal!=='recap')save()
 frame()
 }}
 function cancel(){turnDrag=null;decorDrag=null;furniture=null;helping=null;grip=null;carry=null;if(tool?.held)returnTool();drag=false;down=null;panning=false}
-if(api){api.onTouchStart(e=>event(e,0));api.onTouchMove(e=>event(e,1));api.onTouchEnd(e=>event(e,2));api.onHide(save);api.onTouchCancel(cancel)}
+if(api){api.onTouchStart(e=>event(e,0));api.onTouchMove(e=>event(e,1));api.onTouchEnd(e=>event(e,2));api.onHide(()=>{save();services?.store.flush()});api.onTouchCancel(cancel)}
 else {
  // Handle gestures entirely on the game surface. Suppress the browser's synthetic tap and long-press menu.
  canvas.addEventListener('touchstart',e=>{if(e.cancelable)e.preventDefault()},{passive:false})
@@ -10082,11 +10100,11 @@ frame()
 if(typeof requestAnimationFrame==='function'){
  let last=0
  function loop(now){
-  if(page===1||!now||now-last>31){frame();last=now}
+  if(!hidden&&!adPlaying&&(page===1||!now||now-last>31)){frame();last=now}
   requestAnimationFrame(loop)
  }
  requestAnimationFrame(loop)
-}else setInterval(frame,1000/60)
+}else setInterval(()=>{if(!hidden&&!adPlaying)frame()},1000/30)
 }
 </script><script>
 const el=document.querySelector('canvas')
