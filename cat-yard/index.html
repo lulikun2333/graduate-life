@@ -799,6 +799,7 @@ function landingPad(tree,i){
  const side=part.side===0?(parts[i].side>0?-1:1):-part.side
  return {x:node.x+side*86,y:node.y-41}
 }
+function inBox(p){return p.carton&&!['walk','sniff'].includes(p.carton.visit.phase)}
 function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitterChange=()=>{}){
  const {back,front,depth}=view
  const size=390,agents=[],meetings=[]
@@ -871,6 +872,115 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   tray.phase=({dig:'squat',squat:'pivot',pivot:'cover',cover:'exit'})[tray.phase]
   tray.time=p.q=0
  }
+ // Each pile has a persistent key in cleaned. The first box stays on the
+ // accessible side of the gate, the second sits in the newly opened plot.
+ const cartons=new Map()
+ let cartonKeys='',nextBox=7,boxTurn=0
+ function syncCartons(){
+  const keys=Object.keys(s.cleaned||{}).filter(id=>s.cleaned[id])
+  const stamp=keys.join('|')+':'+roamStart(s)+':'+roamEnd(s)
+  if(stamp===cartonKeys)return
+  cartonKeys=stamp
+  const found=new Set()
+  for(const n of plotOrder){
+   const side=Math.sign(n)
+   if(!side||!reachable(s,n-side)||n<firstRoom(s)||n>lastRoom(s))continue
+   const list=clutterAt(s,n).filter(a=>a.done).sort((a,b)=>keys.indexOf(a.id)-keys.indexOf(b.id))
+   list.forEach(({id,kind},j)=>{
+    const zone=j?n:n-side,dir=j?-side:side
+    const x=390*zone+195+dir*(zone===0&&dir>0?86:94)
+    const lane=zone===0?(dir>0?.638:.805):((zone+Number(dir>0))%2?.77:.875)
+    const y=back+lane*(front-back)
+    found.add(id)
+    if(!cartons.has(id))cartons.set(id,{id,zone,kind,x,y,dir,visit:null,ready:0})
+   })
+  }
+  for(const [id,b] of cartons)if(!found.has(id)){
+   if(b.visit)leaveBox(b.visit.p)
+   cartons.delete(id)
+  }
+ }
+ function leaveBox(p){
+  const b=p.carton
+  if(!b)return
+  b.visit=null;b.ready=elapsed+17
+  p.carton=null;p.lock=p.busy;p.cool=elapsed+2
+  rest(p,1.6,'blink')
+ }
+ function callBox(id,manual=true,k=null){
+  const b=cartons.get(id)
+  if(!b)return null
+  if(b.visit){
+   const v=b.visit
+   if(!manual||k!=null)return null
+   if(v.phase==='hide'||v.phase==='peek'){
+    v.pat=true
+    if(v.phase==='hide')v.time=Math.max(v.time,.52)
+    else if(v.time>.55)v.time=.28
+   }
+   return v.p
+  }
+  const x=b.zone*390+195,y=b.y-63
+  const distance=p=>Math.hypot(p.x-x,p.y-y)
+  const free=agents.filter(p=>!p.a.lost&&p.a.i!==s.trip?.i&&!p.lock&&!p.carton&&
+   (k==null||p.k===k)&&(manual||p.a.hp>40&&!p.a.ill&&!p.social&&p.cool<=elapsed&&
+     !restVariants.sleep.includes(p.pose)&&distance(p)<330))
+  const p=free.sort((a,b)=>distance(a)-distance(b))[0]
+  if(!p)return null
+  release(p.social)
+  p.carton=b;p.lock=true;p.target=null;p.invite=false;p.travelling=false;p.walked=0
+  b.visit={p,x,y,phase:'walk',time:0,pat:false}
+  return p
+ }
+ function placeInBox(k,id){
+  const b=cartons.get(id),p=agents[k]
+  if(!p||!b||b.visit||p.a.lost||s.trip?.i===p.a.i||!canLift(p.a))return false
+  put(k,{x:b.zone*390+195,y:b.y-63})
+  p.lock=false
+  if(!callBox(id,true,k)){p.lock=p.busy;return false}
+  b.visit.phase='drop';b.visit.q=0
+  return true
+ }
+ const boxTimes={sniff:1.12,enter:.88,drop:.42,hide:1.08,peek:3.08,exit:.85}
+ function cartonStep(dt){
+  if(!cartons.size)return
+  if(elapsed>=nextBox){
+   nextBox=elapsed+3
+   const available=Array.from(cartons.values())
+   if(available.filter(b=>b.visit).length<Math.ceil(agents.length/6)){
+    for(let i=0;i<available.length;i++){
+     const b=available[boxTurn++%available.length]
+     if(b.ready<=elapsed&&callBox(b.id,false)){nextBox=elapsed+9;break}
+    }
+   }
+  }
+  for(const b of cartons.values()){
+   const v=b.visit
+   if(!v)continue
+   const {p,x,y,phase}=v
+   v.time+=dt
+   if(phase==='walk'){
+    const dx=x-p.x,dy=y-p.y
+    if(Math.hypot(dx,dy)>2){
+     if(Math.abs(dx)>3)p.dir=Math.sign(dx)
+     const n=walkStep(p,dx,dy,122*dt)
+     p.walked+=n/(82*p.z);p.pose='walk';p.q=p.walked%1
+     if(v.time>42)leaveBox(p)
+     continue
+    }
+    p.x=x;p.y=y;p.dir=b.dir
+    v.phase=p.pose='sniff';p.q=v.time=0
+    continue
+   }
+   const duration=boxTimes[phase]
+   v.q=clamp(v.time/duration,0,.999)
+   if(phase==='sniff')p.q=v.q
+   if(v.time<duration)continue
+   if(phase==='exit'){p.dir=-b.dir;leaveBox(p);continue}
+   v.phase=({sniff:'enter',enter:'hide',drop:'hide',hide:'peek',peek:'exit'})[phase]
+   v.time=v.q=0
+  }
+ }
  function initialSpot(k,zone,count){
   if(s.home.length<=5){
    const [x,pct]=spawn[count][k-beds[zone]]
@@ -887,7 +997,14 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
  function besideTray(x,z){
   if(!tray.enabled)return front
   const d=Math.abs(x-tray.x),edge=60+38*z
-  return d>=edge?front:tray.y-57+(front-tray.y+57)*ease((d-edge+38)/38)
+  let border=d>=edge?front:tray.y-57+(front-tray.y+57)*ease((d-edge+38)/38)
+  // The centre of each plot stays passable. Cats enter a box by jumping,
+  // never by walking through its solid front panel.
+  for(const b of cartons.values()){
+   const a=Math.abs(x-b.x)
+   if(a<86)border=Math.min(border,b.y-90+(front-b.y+90)*ease((a-53)/33))
+  }
+  return border
  }
  const confine=p=>{
   p.y=clamp(p.y,back,front)
@@ -1064,7 +1181,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   // Yield to a pair or a hand-held cat. Give passing cats different depth lanes.
   for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++){
    const l=all[i],r=all[j],z=(l.z+r.z)*.5
-   if(l.perch||r.perch)continue
+   if(l.perch||r.perch||inBox(l)||inBox(r))continue
    let ax=(r.x-l.x)/(153*z),ay=(r.y-l.y)/(115*z)
    if(Math.abs(ax)>=1||Math.abs(ay)>=1||l.social&&l.social===r.social)continue
    const al=l.lock||l.social,ar=r.lock||r.social
@@ -1125,7 +1242,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   const foot=route[0]
   if(!level)foot.x+=79
   const distance=p=>Math.hypot(p.x-foot.x,p.y-foot.y)
-  const p=agents.filter(p=>!p.toilet&&!climbs.has(p.k)&&!p.a.lost&&p.a.i!==s.trip?.i&&
+  const p=agents.filter(p=>!p.toilet&&!p.carton&&!climbs.has(p.k)&&!p.a.lost&&p.a.i!==s.trip?.i&&
     (k!=null?p.k===k:!p.busy)&&(!automatic||!p.social&&distance(p)<275&&p.a.hp>25))
    .sort((a,b)=>distance(a)-distance(b))[0]
   if(!p)return false
@@ -1258,6 +1375,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
  function put(k,spot){
   const p=agents[k]
   if(!p)return
+  if(p.carton)leaveBox(p)
   if(p.toilet)leaveTray()
   if(climbs.has(k))leaveTree(climbs.get(k))
   release(p.social)
@@ -1265,6 +1383,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   rest(p,5.6,'sit');lookAround=Math.min(lookAround,p.cool)
  }
  function advance(now,held=-1,active=-1,petting=-1,allowTray=false){
+  syncCartons()
   if(allowTray)tray.enabled=true
   const live=[]
   s.home.forEach((a,k)=>{
@@ -1279,7 +1398,8 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
    p.scale=scale
    p.busy=held===k||active===k||petting===k
    if(p.toilet&&(p.busy||a.lost||s.trip?.i===a.i))leaveTray()
-   p.lock=p.busy||p.toilet||climbs.has(k)
+   if(p.carton&&(p.busy||a.lost||s.trip?.i===a.i))leaveBox(p)
+   p.lock=p.busy||p.toilet||!!p.carton||climbs.has(k)
    if(a.lost||s.trip?.i===a.i&&s.trip.until>now){release(p.social);return}
    if(p.lock&&p.social)release(p.social)
    if(!p.lock&&!p.social&&p.wait<=0&&!p.target)rest(p,.45,'blink')
@@ -1290,7 +1410,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   const steps=Math.max(1,Math.ceil(seconds*25)),dt=seconds/steps
   for(let i=0;i<steps;i++){
    elapsed+=dt
-   if(allowTray&&dt)litterStep(dt)
+   if(allowTray&&dt){litterStep(dt);cartonStep(dt)}
    climbStep(live,dt)
    if(elapsed>=lookAround){
     lookAround=elapsed+1.1
@@ -1320,7 +1440,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   p.target={x,y:back+.55*(front-back)};p.dir=Math.sign(x-p.x)||1;p.travelling=true;p.speed=114
   p.stuck=p.wait=p.walked=0
  }
- return {advance,put,meetings,agents,left,right,invite,explore,placeOnLevel,playToy,recoil,tray,callToTray,scoop,besideTray}
+ return {advance,put,meetings,agents,left,right,invite,explore,placeOnLevel,playToy,recoil,tray,callToTray,scoop,besideTray,cartons,syncCartons,callBox,placeInBox}
 }
 // Read-only story material shared with the playable scenes. A lost cat has
 // already been found once. Never re-run a quest to fill an older save's book.
@@ -2893,26 +3013,29 @@ function cleanSheet(){
   cutout(oldThings[kind],79,y+75,71)
   txt(dustyItems[kind],123,y+32,16,ink,true,'left')
   txt('Lv.'+level+' · '+cost+' 金币',123,y+60,12,ink,false,'left')
-  if(done){checkMark(275,y+47,1.25);return}
+  if(done){checkMark(269,y+47,1.1);txt('纸盒 +1',316,y+47,13,leafInk);return}
   const why=cleaningBlock(s,n,j),low=s.level<level
   btn(!why?'打扫':low?'去升级':'去赚金币',232,y+27,109,39,()=>{
    if(!why){
     const before=s.cap
     if(!tidy(s,n,j))return
-    sweepFX={n,kind,at:t};modal='';sound('merge')
+    const id=list[j].id
+    sweepFX={n,kind,id,at:t};modal='';sound('merge')
+    colony.syncCartons()
+    const cat=colony.callBox(id)
     if(roomClean(s,n)){
-     colony.explore(n)
+     if(!cat)colony.explore(n)
      visit(n)
-     msg((s.cap>before?'猫位 +'+(s.cap-before)+'！':'侧院通啦！')+'点「布置」就能搭猫爬架')
+     msg((s.cap>before?'猫位 +'+(s.cap-before):'侧院通啦')+'  ·  纸盒 +1  ·  可以搭爬架啦')
     }else{
-     visit(n-Math.sign(n)*.66)
-     msg('门口还剩'+dustyItems[list[1-j].kind]+'，再收拾一下吧')
+     visit(n-Math.sign(n)*.78)
+     msg(cat?'纸盒 +1  ·  '+called(cat.a.i)+'来拆箱啦':'纸盒 +1  ·  点纸盒叫猫来玩')
     }
    }else if(low){go(1);modal='recipe'}
    else go(1)
   },!why?gold:milk,14)
  })
- txt(list.some(a=>a.done)?'还剩一件，收好就能推开小木门了':'收好这两件旧物，就能打开侧院',195,480,14)
+ txt(list.some(a=>a.done)?'再收一堆，开侧院还能拿到第二个纸盒':'每清一堆得一个纸盒，点纸盒叫猫来玩',195,480,14)
  txt(s.cap===20?'猫位已满，扫完仍可搭爬架':'打扫完成  +'+Math.min(2,20-s.cap)+' 猫位'+(s.cap<18?'    ·    搭爬架再加 1 个':''),195,506,14,leafInk)
  gateSwitch(-1,40,534,105)
  btn('收起',150,534,90,40,()=>modal='',mint,14)
@@ -4505,11 +4628,16 @@ function moveCat(kind){
  if(kind===2){
   const {k,held}=carry
   if(held){
-   s.home[k].spot=dropPoint();colony.put(k,s.home[k].spot)
-   const target=treeHit(px,py)
-   if(target){
-    if(!colony.placeOnLevel(k,target.level,target.tree))msg('这里有猫啦，换个位置吧')
-   }else landing={k,time:Date.now()/1000,held:true}
+   const b=cartonHit(px,py)
+   if(b&&colony.placeInBox(k,b.id))sound('paw')
+   else{
+    colony.put(k,dropPoint())
+    const target=b?null:treeHit(px,py)
+    if(b)msg('纸盒里有猫啦，换一个吧')
+    if(target){
+     if(!colony.placeOnLevel(k,target.level,target.tree))msg('这里有猫啦，换个位置吧')
+    }else landing={k,time:Date.now()/1000,held:true}
+   }
    save()
   }else if(!carry.stroke)tapCat(k)
   carry=null
@@ -4519,6 +4647,13 @@ function moveCat(kind){
 // Visible module bounds relative to the cat's feet, shared by the editor, drops and taps.
 const moduleSize=[[119,46,17],[103,98,-41],[126,82,-20],[111,73,-12]]
 const partSprite=({kind,color})=>color===[4,4,2,4][kind]?16+kind:24+4*color+kind
+function cartonHit(x,y){
+ const X=(x-worldLeft())/zoom,Y=(y-baseY)/zoom
+ for(const b of colony.cartons.values()){
+  const h=projectFeet(b.y)
+  if(Math.abs(b.x-X)<70&&Y>=h-91&&Y<=h+16)return b
+ }
+}
 function treeHit(x,y){
  const X=(x-worldLeft())/zoom,Y=(y-baseY)/zoom
  const tree=s.trees[Math.floor(X/W)]
@@ -4827,6 +4962,128 @@ function nameplateX(x,y,w){
 }
 // The rear wall is behind the visiting cat and the shallow lip covers its paws.
 let scoopAt=-10
+// Draw the back flaps, the cat, and the front wall in that order. Only
+// the inner well clips a cat. Its paws stay visible above the rim in flight.
+function drawCarton(b){
+ const x=b.x,y=projectFeet(b.y),v=b.visit,d=b.dir
+ const {p,phase,time,q=0}=v||{}
+ const jump=phase==='enter'||phase==='exit'||phase==='drop',inside=phase==='hide'||phase==='peek'
+ const age=sweepFX?.id===b.id?t-sweepFX.at:10
+ const pop=smoothStep((age-.1)/.37)+.11*Math.sin(Math.PI*bound((age-.35)/.36,0,1))
+ if(pop<=0)return
+ const knock=phase==='hide'?Math.exp(-4*time)*Math.sin(15*time):
+  phase==='peek'?Math.sin(Math.PI*bound((time-.36)/.48,0,1))**2:0
+ const accent=['#cf6241','#719756','#548995','#d67b49','#739e78','#c26359'][b.kind]
+ const ink='#88502e'
+ const fold=(color,...pts)=>{
+  const shape=()=>{
+   c.moveTo(pts[0],pts[1])
+   for(let j=2;j<pts.length;j+=2)c.lineTo(pts[j],pts[j+1])
+   c.closePath()
+  }
+  path(color,shape);path(ink,shape,1.7)
+ }
+ const body=fn=>local(x,y,pop,fn,.033*knock*d)
+ const edge=14*knock
+ body(()=>{
+  oval(0,7,75,15,'#9a54301c');oval(0,6,62,10,'#87511b35')
+  fold('#f9cf8a',-50,-69,-42,-89,42,-89,50,-69)
+  line(-39,-86,39,-86,'#ffe4a8',2)
+  line(-30,-82,-12,-82,'#dfa467',1.2)
+  fold('#b16b39',-49,-69,49,-69,57,-39,54,2,-54,2,-57,-39)
+  fold('#844525',-48,-55,48,-55,55,-38,-55,-38)
+  for(const side of [-1,1]){
+   c.save();c.scale(side,1)
+   const flap=side===d?edge:edge*.35
+   fold('#e8a765',49,-69,68,-60-flap,76,-32-flap,57,-39)
+   line(51,-66,59,-41,'#ffdd9c',2)
+   line(64,-57-flap,69,-41-flap,'#ca8145',1.4)
+   c.restore()
+  }
+ })
+ if(jump||inside){
+  const i=p.a.i,bean=typeof isBean==='function'&&isBean(i),kite=typeof isKite==='function'&&isKite(i)
+  const z=Math.min(p.z,bean?.78:kite?.62:.685)
+  const floor=-32+(kite?7:bean?-4:0)
+  let X=x,Y=y+floor,size=z,pose='listen',frame=q,dir=d,spin=0
+  if(phase==='drop'){
+   Y-=60*(1-bound(q/.73,0,1)**2);pose='boundDown';frame=.45+.55*q
+   size=z+(p.z-z)*(1-smoothStep(q))
+  }else if(jump){
+   const exit=phase==='exit',u=bound((q-.17)/.62,0,1),a=exit?1-u:u
+   const air=Math.sin(Math.PI*a)
+   X=v.x+(x-v.x)*a;Y=projectFeet(v.y)*(1-a)+(y+floor)*a-89*air
+   size=p.z+(z-p.z)*smoothStep(a)
+   dir=exit?-d:d;spin=(u-.5)*.39*air*dir
+   pose=exit?'boundDown':'boundUp'
+  }else{
+   const lift=phase==='hide'?1-smoothStep(q/.29)+smoothStep((q-.72)/.28):1
+   Y+= (kite?55:bean?41:49)*(1-lift)
+   if(phase==='hide'){pose='squat';frame=.12+.76*q}
+   else if(time<1.38){
+    pose=v.pat?'swat':'wave';frame=time/1.38
+    Y-=knock*10
+   }else{
+    pose=v.pat?'rub':'blink';frame=(time-1.38)/1.7
+    X+=d*4*Math.sin(frame*Math.PI*2)
+   }
+   spin=d*.055*Math.sin(q*7)
+  }
+  c.save()
+  if(inside){
+   c.beginPath();c.rect(x-55,y-185,110,158);c.clip()
+  }
+  yardCat(p.a,X,Y,size,pose,frame,dir,spin)
+  c.restore()
+  if(phase==='peek'&&time>.47&&time<1.47){
+   const r=time-.47
+   littleHeart(x+44*d,y-111-19*r,.92*Math.sin(Math.PI*r))
+  }
+ }
+ body(()=>{
+  fold(wash(0,-41,0,9,'#efb86f','#ffda94','#eeb471'),-57,-40,57,-40,54,8,-54,8)
+  fold('#f8c579',-57,-40,57,-40,51,-26,-51,-26)
+  line(-54,-38,54,-38,'#ffe8af',2.2)
+  line(-49,-24,49,-24,'#cc7a40',1.3)
+  line(-49,4,49,4,'#df9c57',1.5)
+  for(const side of [-1,1]){
+   const u=side*41
+   box(u-3,-17,6,13,1,'#fff0b6')
+   line(u,-16,u,-7,'#f8cf8d',1)
+   line(u-2,-11,u+2,-11,'#f8cf8d',1)
+  }
+  for(const u of [-28,28]){
+   oval(u,-11,4.1,4,'#fff2c5')
+   oval(u,-12,3.9,3.6,'#975632')
+  }
+  tilted(0,-9,d*5,()=>{
+   box(-18,-13,36,26,5,'#b3723b')
+   box(-17,-12,34,24,4,'#fff6d6')
+   if(b.kind%2===0)paw(0,0,.98,accent)
+   else{
+    tri(-5,0,-13,-6,-13,6,accent)
+    oval(2,0,9.5,6.2,accent);oval(6,-1,1.3,1.3,'#fffce5')
+    line(-2,-3,0,0,'#fff3bf',1.3);line(0,0,-2,3,'#fff3bf',1.3)
+   }
+  })
+  line(-45,-33,-29,-33,'#d58a47',1.4)
+  line(26,-32,34,-32,'#d58a47',1.4)
+  line(38,-32,44,-32,'#d58a47',1.4)
+ })
+ if(age<1.3)for(const side of [-1,1]){
+  const a=bound((age-.26),0,1)
+  glint(x+side*(56+22*a),y-59-39*a,1.3*Math.sin(a*Math.PI),'#f7a234')
+ }
+ if(entry)return
+ const top=inside?114:87
+ hit(worldLeft()+(x-69)*zoom,baseY+(y-top)*zoom,138*zoom,(top+16)*zoom,()=>{
+  const cat=colony.callBox(b.id)
+  if(!cat)return msg('小猫们正忙，等一会儿再来吧')
+  sound(inside?'paw':'slide')
+  if(!inside)msg(called(cat.a.i)+(jump?'正在玩纸盒':'听见纸盒响了'))
+ })
+}
+
 function useLitter(){
  const {visitor,phase}=colony.tray
  if(t-scoopAt<1.05)return
@@ -4929,6 +5186,10 @@ function drawResidents(){
  const screen=draw=>local(-worldLeft()/zoom,-baseY/zoom,1/zoom,draw)
  const layers=flowerLayers()
  if(!s.firstAid)addLitterLayers(layers)
+ for(const b of colony.cartons.values()){
+  const x=worldLeft()+zoom*b.x
+  if(x>-190&&x<W+190)layers.push({y:b.y,draw:()=>drawCarton(b)})
+ }
  layers.push({y:gateFoot()+57,draw:()=>screen(()=>drawBoundaries(worldLeft(),zoom,baseY))})
  const visible=Object.values(s.trees).filter(tree=>{
   const center=worldLeft()+treeOrigin(tree).x*zoom
@@ -4945,6 +5206,7 @@ function drawResidents(){
   while(index<layers.length&&layers[index].y<=y)layers[index++].draw()
  }
  for(const p of locations){
+  if(inBox(p))continue
   paintTo(sortY(p))
   const {a,k}=p,{x,y:rawY,pose,q,dir}=p.perch||p,y=projectFeet(rawY)
   const part=p.perch?.level?treeParts(p.perch.tree)[p.perch.level-1]:null
@@ -4994,7 +5256,7 @@ function drawResidents(){
    for(const d of [-1,1]){oval(x+d*z*(41+35*f),y-8*f,14,7,milk);oval(x+d*z*(53+40*f),y-16*f,7,6,milk)}
    c.restore()
   }
-  const named=!p.toilet&&!p.perch&&(rubbing||dt<2.5||locations.length<=5)&&Y+27*zoom<footLine-98&&
+  const named=!p.toilet&&!p.perch&&!p.carton&&(rubbing||dt<2.5||locations.length<=5)&&Y+27*zoom<footLine-98&&
    !locations.some(o=>o.k!==k&&!o.perch&&o.y>p.y&&Math.abs(o.x-x)<78*o.z+18&&projectFeet(o.y)-y<103*o.z+22)
   if(named){
    const w=Math.max(54,called(a.i).length*15+16)
@@ -5099,6 +5361,7 @@ function drawClimber(tree){
  }
 }
 function landingRing({x,y}){
+ if(cartonHit(px,py))return
  const z=carry.scale*view.depth(y),X=worldLeft()+x*zoom,Y=baseY+projectFeet(y)*zoom
  oval(X,Y,60*z,11*z,'#88704955')
  c.save();c.setLineDash([5,5]);path('#fffef4',()=>c.ellipse(X,Y,58*z,12*z,0,0,Math.PI*2),2);c.restore()
@@ -5109,9 +5372,9 @@ function heldCat(){
  const u=bound(px+ox,Math.max(38,worldLeft()+colony.left(z)*zoom),Math.min(352,worldLeft()+colony.right(z)*zoom)),v=bound(py+oy-30,192,baseY+front*zoom-18)
  if(typeof drawHeld==='function')drawHeld(carry,u,v,z*zoom*1.11)
  else yardCat(a,u,v,z*zoom*1.08,'jump',.46+.035*Math.sin(t*5),dir,.055*Math.sin(t*5))
- const target=treeHit(px,py)
- if(target){
-  const label=target.level==null?'松手上爬架':target.level===0?'拍弹簧球':'放到'+partNames[treeParts(target.tree)[target.level-1].kind]
+ const b=cartonHit(px,py),target=b?null:treeHit(px,py)
+ if(b||target){
+  const label=b?(b.visit?'纸盒有猫啦':'松手钻纸盒'):target.level==null?'松手上爬架':target.level===0?'拍弹簧球':'放到'+partNames[treeParts(target.tree)[target.level-1].kind]
   panel(u-51,v-112*z-12,102,26,13,milk);txt(label,u,v-112*z,13,ink)
  }else txt('喵～',u,v-108*z,14,ink)
 }
