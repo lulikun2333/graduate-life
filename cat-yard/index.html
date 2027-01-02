@@ -214,7 +214,7 @@ const cats=[
 ["秋刀", "机灵", 7, [["车铃", "修车摊的师傅说，秋刀比他先听得出哪辆车有异响。"], ["寒潮", "最冷的那天，司机上车前多敲了一下引擎盖。里面竟也敲了一下。"], ["拆车", "师傅趴在雪地里卸护板。司机在边上举着手机，手冻得一直抖。"], ["工时费", "单子上写着拆装一小时，费用一条旧毛巾。毛巾里裹着秋刀。"], ["冬天", "现在摊前挂着一块小牌子。师傅每写一个字，秋刀就去拍一下笔尖。"]], 50, "listen", "爱伏低身子听动静，羽毛一停就准备扑。"],
 ["阿福", "念旧", 2, [["门房", "阿福常在门槛边坐着。有客人来，它先闻鞋，再抬头。"], ["失物篮", "奶奶总笑它爱捡破烂。收养它的第一晚，篮子里就多了一串钥匙。"], ["急诊", "奶奶住院那天，阿福追着车跑过巷口。小禾回头找时，街上空了。"], ["走过的路", "扫街的师傅画了张图。它天天从医院走到小院，再从小院走到医院。"], ["交班", "今早我在门口换鞋，阿福把一把旧钥匙推到我脚边。它终于进去睡了。"]], 58, "sniff", "爱闻熟人的衣角，认准了就一直跟着。"]
 ]
-const goods=[2,4,5,6,7,15,14],price={2:12,4:28,5:36,6:48,7:60,15:88,14:48}
+const goods=[2,4,5,6,7,15,14],price={2:12,4:28,5:36,6:48,7:60,15:88,14:48,28:24,30:42,71:52,75:68}
 const pick=a=>a[Math.floor(Math.random()*a.length)]
 const beds=[0,5,8,12,16,20]
 // Permanent rooms and outdoor beds are separate. 7, 9, 10 etc. are valid totals.
@@ -224,6 +224,21 @@ const nextHouseGain=s=>Math.min(cats.length-s.cap,(beds[areaCount(s)+1]??cats.le
 const zoneFor=k=>Math.max(0,beds.findIndex(v=>v>k)-1)
 const found=s=>s.home.filter(a=>a.i<5&&!a.lost).length
 const ready=s=>!s.roomKey&&found(s)===5
+// These one-time purchases are independent of beds and outdoor capacity.
+// Name, price, default floor anchor and footprint in the 390-unit room.
+const furnishings=[
+ ['雏菊地毯',20,197,494,216,102],['橘子盆栽',26,47,336,80,113],
+ ['格纹沙发',56,275,336,158,98],['蘑菇灯',24,351,366,66,91],
+ ['午茶圆桌',38,104,641,120,80],['猫耳藤窝',32,318,605,110,68],
+ ['暖木书柜',54,124,332,94,109],['花边坐垫',18,265,655,82,45]
+]
+function buyDecor(s,j){
+ const spec=furnishings[j]
+ if(!s.roomKey||!spec||s.interior?.[j]||s.coin<spec[1])return false
+ s.coin-=spec[1]
+ ;(s.interior??={})[j]={x:spec[2],y:spec[3]}
+ return true
+}
 function accept(s){
  if(!ready(s))return false
  s.roomKey=true
@@ -985,6 +1000,11 @@ function deposit(s,k,now){
  l.again[id]=now+300000
  return true
 }
+// The bag is the ownership ledger. Placement reserves copies, never creates them.
+const yardToyIds=[4,5,6,7,28,30,71,75],toyLimit=3,boxSizes=[.7,.85,1,1.15,1.3]
+function inStorage(s,n){
+ return (s.bag[n]||0)-(s.yardToys||[]).filter(a=>a.n===n).length
+}
 function canMoveProp(b){
  return (!b.visit||b.visit.phase==='walk'||b.visit.phase==='sniff')&&(!b.visitor||b.phase==='approach')
 }
@@ -1075,13 +1095,16 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
  }
  // Each pile has a persistent key in cleaned. The first box stays on the
  // accessible side of the gate, the second sits in the newly opened plot.
- const cartons=new Map()
+ const cartons=new Map(),allBoxes=new Map()
+ litter.boxes??={}
+ const boxScale=id=>boxSizes.includes(litter.boxes[id]?.size)?litter.boxes[id].size:1
  let cartonKeys='',nextBox=7,boxTurn=0
  function syncCartons(){
   const keys=Object.keys(s.cleaned||{}).filter(id=>s.cleaned[id])
   const stamp=keys.join('|')+':'+roamStart(s)+':'+roamEnd(s)
   if(stamp===cartonKeys)return
   cartonKeys=stamp
+  allBoxes.clear()
   const found=new Set()
   for(const n of plotOrder){
    const side=Math.sign(n)
@@ -1092,9 +1115,11 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
     const x=390*zone+195+dir*(zone===0&&dir>0?86:94)
     const lane=zone===0?(dir>0?.638:.805):((zone+Number(dir>0))%2?.77:.875)
     const y=back+lane*(front-back)
+    const b=cartons.get(id)||{id,kind,box:true,scale:boxScale(id),visit:null,ready:0}
+    allBoxes.set(id,b)
+    if(litter.boxes[id]?.stored)return
     found.add(id)
     if(!cartons.has(id)){
-     const b={id,kind,visit:null,ready:0}
      Object.assign(b,resolvePosition(b,litter.boxes[id],x,y))
      b.zone=Math.floor(b.x/390);b.dir=b.x-b.zone*390>195?1:-1
      cartons.set(id,b)
@@ -1202,15 +1227,18 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
  const left=z=>roamStart(s)*size+90*z,right=z=>(roamEnd(s)+1)*size-90*z
  // Save a ground coordinate and a fraction of the yard depth so the same
  // spot survives different screen shapes, scroll offsets and zoom.
- const boards=[]
- const props=()=>[...trays,...cartons.values(),...boards]
+ const boards=[],toys=[]
+ const props=()=>[...trays,...cartons.values(),...boards,...toys]
+ const propSize=b=>b?.toy ? .49 : b?.box?b.scale:1
  const atSpot=({x,y})=>({x,lane:(y-back)/(front-back)})
  const fromSpot=pos=>({x:pos.x,y:back+pos.lane*(front-back)})
  function canPlace(item,x,y){
-  if(!Number.isFinite(x+y)||x<roamStart(s)*390+99||x>(roamEnd(s)+1)*390-99||y<back+15||y>front-62)return false
-  if(view.pathY(s,x,y,1.2)!==y)return false
-  const seam=Math.round(x/390),dist=Math.abs(x-seam*390)
-  if(dist<134&&y<view.planter(seam).foot+74)return false
+  const seam=Math.round(x/390),dist=Math.abs(x-seam*390),foot=view.planter(seam).foot
+  // A box can sit behind a flower bed. Its open side remains reachable from the path.
+  const tucked=item?.box&&dist<134&&dist>=52*item.scale&&y<=foot+10
+  const margin=item?.box?64*item.scale:item?.toy?60:99
+  if(!Number.isFinite(x+y)||x<roamStart(s)*390+margin||x>(roamEnd(s)+1)*390-margin||y<back+15||y>front-62)return false
+  if(!tucked&&(view.pathY(s,x,y,1.2)!==y||dist<134&&y<foot+74))return false
   if(dist<141&&(seam===roamStart(s)||seam===roamEnd(s)+1)&&Math.abs(y-(back+.435*(front-back)))<112)return false
   if(Math.abs(x-151)<116&&y<back+19)return false
   for(const tree of Object.values(s.trees||{})){
@@ -1218,7 +1246,8 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
    if(Math.abs(x-o.x)<159&&y<o.y+78&&y>o.y-260)return false
   }
   for(const b of props()){
-   if(item!==b&&Math.abs(x-b.x)<151&&Math.abs(y-b.y)<125)return false
+   const factor=(propSize(item)+propSize(b))*.5
+   if(item!==b&&Math.abs(x-b.x)<151*factor&&Math.abs(y-b.y)<125*factor)return false
   }
   return true
  }
@@ -1238,16 +1267,71 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   Object.assign(item,spot)
   if(item.data)item.data.pos=atSpot(item)
   else{
-   litter.boxes[item.id]=atSpot(item)
+   litter.boxes[item.id]={...atSpot(item),size:item.scale}
    item.zone=Math.floor(item.x/390);item.dir=item.x-390*item.zone>195?1:-1
    if(item.visit)Object.assign(item.visit,approach(item),{phase:'walk',q:0,time:0})
   }
   return true
  }
  function approach(item){
-  let x=clamp(item.x-item.dir*96,left(1.14),right(1.14))
+  let x=clamp(item.x-item.dir*96*item.scale,left(1.14),right(1.14))
   const y=view.pathY(s,x,clamp(item.y+(item.y<back+156?78:-63),back+5,front-12),1.1)
   return {x,y}
+ }
+ function resizeBox(b,step){
+  if(!b?.box||!canMoveProp(b)||cartons.get(b.id)!==b)return false
+  const old=b.scale,size=boxSizes[boxSizes.indexOf(old)+step]
+  if(!size)return false
+  b.scale=size
+  if(moveProp(b,nearSpot(b,b.x,b.y,60)))return true
+  b.scale=old
+  return false
+ }
+ function putAway(b){
+  if(b?.box&&cartons.get(b.id)===b){
+   if(b.visit)leaveBox(b.visit.p)
+   litter.boxes[b.id]={...atSpot(b),size:b.scale,stored:true}
+   cartons.delete(b.id)
+   return true
+  }
+  if(b?.toy&&toys.includes(b)){
+   const index=s.yardToys.indexOf(b.data)
+   if(index<0)return false
+   s.yardToys.splice(index,1)
+   syncToys()
+   return true
+  }
+  return false
+ }
+ function unpackBox(id,center){
+  const b=allBoxes.get(id)
+  if(!b||cartons.has(id)||!litter.boxes[id]?.stored)return null
+  const pos=fromSpot(litter.boxes[id])
+  const spot=nearSpot(b,pos.x,pos.y,96)||nearSpot(b,center,back+(front-back)*.55,330)
+  if(!spot)return null
+  cartons.set(id,b)
+  moveProp(b,spot)
+  return b
+ }
+ function syncToys(){
+  const list=s.yardToys||[]
+  for(let i=toys.length-1;i>=0;i--){
+   const b=toys[i]
+   if(list.includes(b.data))continue
+   if(b.visit)leaveBoard(b.visit.p)
+   toys.splice(i,1)
+  }
+  for(const data of list){
+   if(!toys.some(b=>b.data===data))toys.push({toy:data.n,data,...fromSpot(data.pos),wait:10+toys.length*5})
+  }
+ }
+ function layToy(n,center){
+  if(!yardToyIds.includes(n)||inStorage(s,n)<=0||toys.length>=toyLimit)return null
+  const spot=nearSpot({toy:n},center,back+(front-back)*.51,330)
+  if(!spot)return null
+  ;(s.yardToys??=[]).push({n,pos:atSpot(spot)})
+  syncToys()
+  return toys[toys.length-1]
  }
  function syncBoards(){
   for(const data of s.boards||[]){
@@ -1265,9 +1349,17 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   return boards.find(b=>b.data===data)
  }
  function scratchAt(b,manual=true){
-  if(!boards.includes(b)||b.visit||b.data.used>=100)return null
+  if(!boards.includes(b)||b.data.used>=100)return null
+  return visitProp(b,manual)
+ }
+ function playAt(b,manual=true){
+  if(!toys.includes(b))return null
+  return visitProp(b,manual)
+ }
+ function visitProp(b,manual){
+  if(b.visit)return null
   const distance=p=>Math.hypot(b.x-p.x,b.y-p.y)
-  const p=agents.filter(p=>!isAsleep(p)&&!p.lock&&!p.a.lost&&s.trip?.i!==p.a.i&&p.a.hp<100&&
+  const p=agents.filter(p=>!isAsleep(p)&&!p.lock&&!p.a.lost&&s.trip?.i!==p.a.i&&(b.toy?p.a.hp>35&&!p.a.ill:p.a.hp<100)&&
    (manual||!p.social&&!resting(p)&&distance(p)<372&&p.cool<=elapsed))
    .sort((a,b)=>distance(a)-distance(b))[0]
   if(!p)return null
@@ -1281,6 +1373,35 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   b.visit=null;b.wait=24+p.a.i%9
   p.board=null;p.lock=p.busy;p.cool=elapsed+2.5
   rest(p,1.4,'blink')
+ }
+ function toyStep(dt){
+  for(const b of toys){
+   const v=b.visit
+   if(!v){
+    if((b.wait-=dt)<=0&&!playAt(b,false))b.wait=9
+    continue
+   }
+   const p=v.p
+   v.time+=dt
+   if(v.phase==='walk'){
+    // Approach the toy from the open side. The target follows any drag.
+    const dir=b.x-Math.floor(b.x/390)*390>195?1:-1
+    const x=clamp(b.x-dir*75*p.scale*depth(b.y),left(p.scale*1.1),right(p.scale*1.1))
+    const y=view.pathY(s,x,b.y-8,p.scale),dx=x-p.x,dy=y-p.y
+    if(Math.hypot(dx,dy)>2){
+     if(Math.abs(dx)>3)p.dir=Math.sign(dx)
+     p.walked+=walkStep(p,dx,dy,128*dt)/(82*p.z);p.pose='walk';p.q=p.walked%1
+     if(v.time>45)leaveBoard(p)
+     continue
+    }
+    p.dir=dir;v.time=0;v.phase='play'
+   }
+   const u=v.time
+   if(u<.86){p.pose=b.toy===5?'listen':'sniff';p.q=u/.86}
+   else if(u<3.26){p.pose='swat';p.q=((u-.86)/1.2)%1}
+   else if(u<4.28){p.pose='listen';p.q=(u-3.26)/1.02}
+   else leaveBoard(p)
+  }
  }
  function boardStep(dt){
   for(let j=boards.length-1;j>=0;j--){
@@ -1329,15 +1450,15 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
  }
  function clearOfProps(x,y,z){
   if(!propsEnabled)return true
-  for(const b of props())if(Math.abs(b.x-x)<61+23*z&&Math.abs(b.y-y)<57)return false
+  for(const b of props())if(Math.abs(b.x-x)<61*propSize(b)+23*z&&Math.abs(b.y-y)<57*propSize(b))return false
   return true
  }
  function passingY(x,y,scale){
   if(!propsEnabled)return y
   for(const b of props()){
-   const d=Math.abs(b.x-x)
-   if(d>90||Math.abs(b.y-y)>70)continue
-   const gap=64*ease((90-d)/29)
+   const d=Math.abs(b.x-x),z=propSize(b)
+   if(d>90*z||Math.abs(b.y-y)>70*z)continue
+   const gap=64*z*ease((90-d/z)/29)
    if(Math.abs(b.y-y)>=gap)continue
    const above=b.y-gap,below=b.y+gap
    const inFront=above<back||view.pathY(s,x,above,scale)>above||(y>=b.y&&below<=front&&view.pathY(s,x,below,scale)===below)
@@ -1346,6 +1467,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   return view.pathY(s,x,clamp(y,back,front),scale)
  }
  syncBoards()
+ syncToys()
  syncTrays()
  const confine=p=>{
   p.y=clamp(p.y,back,front)
@@ -1831,6 +1953,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   rest(p,5.6,'sit');lookAround=Math.min(lookAround,p.cool)
  }
  function advance(now,held=-1,active=-1,petting=-1,allowTray=false){
+  syncToys()
   syncCartons()
   if(allowTray)propsEnabled=true
   const live=[]
@@ -1859,7 +1982,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   const steps=Math.max(1,Math.ceil(seconds*25)),dt=seconds/steps
   for(let i=0;i<steps;i++){
    elapsed+=dt
-   if(allowTray&&dt){for(const tray of trays)litterStep(tray,dt,now);boardStep(dt);cartonStep(dt);visitSeats(dt)}
+   if(allowTray&&dt){for(const tray of trays)litterStep(tray,dt,now);boardStep(dt);cartonStep(dt);toyStep(dt);visitSeats(dt)}
    climbStep(live,dt)
    if(elapsed>=lookAround){
     lookAround=elapsed+1.1
@@ -1890,7 +2013,7 @@ function makeColony(s,random=Math.random,view=yardView(),onStrike=()=>{},onLitte
   p.target={x,y:back+.55*(front-back)};p.dir=Math.sign(x-p.x)||1;p.travelling=true;p.speed=114
   p.stuck=p.wait=p.walked=0
  }
- return {advance,put,wake,tuckIn,meetings,agents,left,right,seats,seatAt,takeSeat,invite,explore,placeOnLevel,playToy,recoil,trays,syncTrays,scoop,boards,buyBoard,scratchAt,clearOfProps,nearSpot,moveProp,cartons,syncCartons,callBox,placeInBox}
+ return {advance,put,wake,tuckIn,meetings,agents,left,right,seats,seatAt,takeSeat,invite,explore,placeOnLevel,playToy,recoil,trays,syncTrays,scoop,boards,buyBoard,scratchAt,clearOfProps,nearSpot,moveProp,cartons,syncCartons,callBox,placeInBox,allBoxes,resizeBox,unpackBox,putAway,toys,layToy,playAt}
 }
 // Read-only story material shared with the playable scenes. A lost cat has
 // already been found once. Never re-run a quest to fill an older save's book.
@@ -2240,6 +2363,10 @@ function canFeed(s,a){
 function spendBag(s,n){
  if(!s.bag[n])return false
  if(!--s.bag[n]&&s.slots[1]===n)s.slots[1]=-1
+ // A gift or a rescue uses loose stock first, then the last matching display.
+ if(s.yardToys&&inStorage(s,n)<0){
+  for(let i=s.yardToys.length-1;i>=0;i--)if(s.yardToys[i].n===n){s.yardToys.splice(i,1);break}
+ }
  if(s.purchased?.[n]){s.purchased[n]--;return true}
  return false
 }
@@ -2918,7 +3045,32 @@ const extraRects=[
 ]
 const speakers=loadSheet('assets/speakers-c6256274e656.webp')
 const shopArt=loadSheet('assets/treats-1d0923799799.webp'),faces=loadSheet('assets/patrons-8642b99ae62d.webp')
+// All views share this stamp, including a sealed piece, an order and a drag.
+function berryPastry(size){
+ local(0,0,size/40,()=>{
+  tilted(0,1,-11,()=>{
+   box(-18,-12,36,28,7,'#964821')
+   box(-16.8,1,33.6,13.8,5.7,wash(0,0,0,15,'#eb8832','#f4b33e','#ffe3a1','#e98a37'))
+   box(-17.4,-3,34.8,15,5.4,'#703053')
+   box(-16.7,-4,33.4,14.6,5,'#ba517c')
+   line(-11,10,-6,10,'#f98fa5',1.4)
+   box(-18,-15,36,23.8,6.5,'#a5481f')
+   box(-17.1,-14.2,34.2,22,6,wash(0,-14,0,9,'#ffec9b','#ffb843','#e58429'))
+   box(-14.2,-12.3,28.4,18,5,'#bb6e37')
+   box(-13.4,-11.3,26.8,16.3,4.3,wash(0,-12,0,5,'#6d305c','#ae4f93','#d684c0'))
+   for(let j=-12;j<=12;j+=4)line(j,6.4,j+.4,7.4,'#ffe697',1)
+   paw(0,-2.6,.8,'#863652');paw(0,-3.7,.8,'#fff2d1')
+   line(-14,-12,-11,-13,'#fff9d9',1.4)
+  })
+  sprig(10,-13,9,.76,'#45774f');sprig(12,-12,8,1.33,'#84b746')
+  for(const [x,y] of [[6,-14],[11,-10]]){
+   oval(x,y,4.3,4.3,'#582c5b');oval(x,y-.4,3.6,3.5,wash(x,y-3,x,y+3,'#a39bed','#6750a6','#45397c'))
+   oval(x-1,y-2,1.1,.8,'#fff4fa')
+  }
+ })
+}
 function stamp(i,size){
+ if(i===64){berryPastry(size);return true}
  if(rare(i)&&treasury?.ready){
   const cell=treasury.img.width/4,edge=size*1.07
   c.drawImage(treasury.img,rank(i)*cell,familyOf(i)*cell,cell,cell,-edge/2,-edge/2,edge,edge)
@@ -3058,7 +3210,7 @@ if(i===11){box(-14,-16,28,33,4,'#64978a');box(-11,-16,26,31,4,mint);paw(2,-1,.85
 if(i===12){oval(0,1,15,15,'#e69a48');oval(0,-1,14,14,gold);paw(0,-1,.8,'#de9644')}
 if(i===13){box(-16,-3,32,12,6,blue);oval(0,-3,16,6,'#bbdfec');oval(0,-3,12,4,blue)}
 if(i===14){box(-7,-14,14,10,3,red);box(-16,-10,32,24,5,red);line(-6,2,6,2,milk,4);line(0,-4,0,8,milk,4)}
-if(i===15){box(-18,-8,36,20,9,tan);oval(0,-5,18,9,'#e7b887');oval(0,-4,14,6,peach)}
+if(i===15)return local(0,1,.45,wovenBed)
 if(i===16){tri(4,-16,-11,2,2,2,red);tri(-4,16,11,-3,-2,-3,red)}
 if(i===17){box(-16,-7,32,14,7,blue);paw(0,0,.52,milk)}
 })}
@@ -3496,7 +3648,7 @@ function cleanSheet(){
  btn('收起',150,534,90,40,()=>modal='',mint,14)
  gateSwitch(1,245,534,105)
 }
-function go(p){examined=-1;combo=0;recent=-10;lastMaker=-1;menu="";tool=null;pet=null;seated=false;highlight=-1;effects=[];active=-1;until=0;page=p;modal='';selected=-1;act='';focus=-1}
+function go(p){toyShelf=0;examined=-1;combo=0;recent=-10;lastMaker=-1;menu="";tool=null;pet=null;seated=false;highlight=-1;effects=[];active=-1;until=0;page=p;modal='';selected=-1;act='';focus=-1}
 function openCat(k){resetAngle();
  if(!s.home[k])return
  if(s.home[k].lost)return openWard()
@@ -4893,8 +5045,8 @@ function guide(){
  if(page===0)return // The task book on the yard already shows this objective.
  if(page===2){
   if(plan.kind==='buy'||plan.kind==='earn'||plan.kind==='nurse'&&!s.bag[14]){
-   const j=goods.indexOf(plan.icon)
-   glow(31+j%2*182,242+Math.floor(j/2)*105,145,34)
+   const j=shopStock().indexOf(plan.icon)
+   if(j>=0)glow(31+j%2*182,242+Math.floor(j/2)*105,145,32)
   }
   return
  }
@@ -5149,7 +5301,7 @@ function cartonHit(x,y){
  const X=(x-worldLeft())/zoom,Y=(y-baseY)/zoom
  for(const b of colony.cartons.values()){
   const h=projectFeet(b.y)
-  if(Math.abs(b.x-X)<70&&Y>=h-91&&Y<=h+16)return b
+  if(Math.abs(b.x-X)<70*b.scale&&Y>=h-91*b.scale&&Y<=h+16*b.scale)return b
  }
 }
 function treeHit(x,y){
@@ -5483,14 +5635,15 @@ function propGesture(kind){
   }
   if(!button?.prop)return false
   const item=button.prop
-  furniture={item,tap:button.f,x:px,y:py,dx:worldLeft()+item.x*zoom-px,dy:baseY+projectFeet(item.y)*zoom-py}
+  furniture={item,at:Date.now(),tap:button.f,x:px,y:py,dx:worldLeft()+item.x*zoom-px,dy:baseY+projectFeet(item.y)*zoom-py}
   destination=camera;down=null
  }
  if(!furniture)return false
  const f=furniture,b=f.item
  if(!f.drag&&Math.hypot(f.x-px,f.y-py)>7)f.drag=true
  if(kind===2){
-  if(!f.drag)f.tap()
+  if(!f.drag&&(b.box||b.toy)&&Date.now()-f.at>=430)editFurniture(b)
+  else if(!f.drag)f.tap()
   else if(!canMoveProp(b))msg('等小猫用完再挪吧')
   else if(colony.moveProp(b,propPoint(f).spot))sound('paw')
   else msg('这里放不下，试试旁边的空地')
@@ -5511,25 +5664,27 @@ function movePreview(){
  const speed=px<42?px-42:px>348?px-348:0
  if(speed)camera=destination=clampCamera(camera+speed*dt*7,true)
  const {x,y,spot}=propPoint(f),X=worldLeft()+x*zoom,Y=baseY+projectFeet(y)*zoom
- oval(X,Y+5,66,22,spot?'#8eb95163':'#ef726863')
- c.save();c.setLineDash([6,4]);path(spot?'#558541':'#cc583f',()=>c.ellipse(X,Y+5,65,22,0,0,Math.PI*2),2);c.restore()
+ const z=b.box?b.scale:(b.toy ? .47 : 1)
+ oval(X,Y+5,66*z,22*z,spot?'#8eb95163':'#ef726863')
+ c.save();c.setLineDash([6,4]);path(spot?'#558541':'#cc583f',()=>c.ellipse(X,Y+5,65*z,22*z,0,0,Math.PI*2),2);c.restore()
  local(X,Y-6,zoom,()=>{
   c.globalAlpha=spot?.97:.65
-  if(!b.data)drawCarton({...b,x:0,y:0},true)
+  if(b.box)drawCarton({...b,x:0,y:0,visit:null},true)
+  else if(b.toy)local(0,0,propScale(y),()=>toyArt(b))
   else local(0,0,propScale(y),()=>{if(b.board)scratchArt(b.data.used);else{trayArt(b);trayArt(b,true)}})
  })
- const u=bound(X,72,318),v=Y-102
+ const u=bound(X,72,318),v=Y-31-76*z
  panel(u-65,v-14,130,28,14,milk)
- txt(spot?'松手放在这里':'换块空地吧',u,v,14,spot?leafInk:'#b94f39')
+ txt(spot?(b.box&&Math.abs(x-Math.round(x/390)*390)<130&&y<view.planter(Math.round(x/390)).foot+12?'藏到花丛后面':'松手放在这里'):'换块空地吧',u,v,14,spot?leafInk:'#b94f39')
 }
 
 // Draw the back flaps, the cat, and the front wall in that order. Only
 // the inner well clips a cat. Its paws stay visible above the rim in flight.
 function drawCarton(b,preview=false){
- const x=b.x,y=projectFeet(b.y),v=b.visit,d=b.dir
+ const x=b.x,y=projectFeet(b.y),v=b.visit,d=b.dir,scale=b.scale
  const {p,phase,time,q=0}=v||{}
  const jump=phase==='enter'||phase==='exit'||phase==='drop',inside=phase==='hide'||phase==='peek'
- const age=sweepFX?.id===b.id?t-sweepFX.at:10
+ const age=!preview&&sweepFX?.id===b.id?t-sweepFX.at:10
  const pop=smoothStep((age-.1)/.37)+.11*Math.sin(Math.PI*bound((age-.35)/.36,0,1))
  if(pop<=0)return
  const knock=phase==='hide'?Math.exp(-4*time)*Math.sin(15*time):
@@ -5544,7 +5699,7 @@ function drawCarton(b,preview=false){
   }
   path(color,shape);path(ink,shape,1.7)
  }
- const body=fn=>local(x,y,pop,fn,.033*knock*d)
+ const body=fn=>local(x,y,pop*scale,fn,.033*knock*d)
  const edge=14*knock
  body(()=>{
   oval(0,7,75,15,'#9a54301c');oval(0,6,62,10,'#87511b35')
@@ -5564,8 +5719,8 @@ function drawCarton(b,preview=false){
  })
  if(jump||inside){
   const i=p.a.i,bean=typeof isBean==='function'&&isBean(i),kite=typeof isKite==='function'&&isKite(i)
-  const z=Math.min(p.z,bean?.78:kite?.62:.685)
-  const floor=-32+(kite?7:bean?-4:0)
+  const z=Math.min(p.z,scale*(bean?.78:kite?.62:.685))
+  const floor=(-32+(kite?7:bean?-4:0))*scale
   let X=x,Y=y+floor,size=z,pose='listen',frame=q,dir=d,spin=0
   if(phase==='drop'){
    Y-=60*(1-bound(q/.73,0,1)**2);pose='boundDown';frame=.45+.55*q
@@ -5579,7 +5734,7 @@ function drawCarton(b,preview=false){
    pose=exit?'boundDown':'boundUp'
   }else{
    const lift=phase==='hide'?1-smoothStep(q/.29)+smoothStep((q-.72)/.28):1
-   Y+= (kite?55:bean?41:49)*(1-lift)
+   Y+=(kite?55:bean?41:49)*(1-lift)*scale
    if(phase==='hide'){pose='squat';frame=.12+.76*q}
    else if(time<1.38){
     pose=v.pat?'swat':'wave';frame=time/1.38
@@ -5592,13 +5747,13 @@ function drawCarton(b,preview=false){
   }
   c.save()
   if(inside){
-   c.beginPath();c.rect(x-55,y-185,110,158);c.clip()
+   c.beginPath();c.rect(x-55*scale,y-185*scale,110*scale,158*scale);c.clip()
   }
   yardCat(p.a,X,Y,size,pose,frame,dir,spin)
   c.restore()
   if(phase==='peek'&&time>.47&&time<1.47){
    const r=time-.47
-   littleHeart(x+44*d,y-111-19*r,.92*Math.sin(Math.PI*r))
+   littleHeart(x+44*d*scale,y-111*scale-19*r,.92*Math.sin(Math.PI*r))
   }
  }
  body(()=>{
@@ -5636,8 +5791,8 @@ function drawCarton(b,preview=false){
   glint(x+side*(56+22*a),y-59-39*a,1.3*Math.sin(a*Math.PI),'#f7a234')
  }
  if(entry||preview)return
- const top=inside?114:87
- hit(worldLeft()+(x-69)*zoom,baseY+(y-top)*zoom,138*zoom,(top+16)*zoom,()=>{
+ const top=(inside?114:87)*scale
+ hit(worldLeft()+(x-69*scale)*zoom,baseY+(y-top)*zoom,138*scale*zoom,(top+16*scale)*zoom,()=>{
   const cat=colony.callBox(b.id)
   if(!cat)return msg('小猫们正忙，等一会儿再来吧')
   sound(inside?'paw':'slide')
@@ -5778,7 +5933,32 @@ function propHit(item,w,top,bottom,fn){
  hit(worldLeft()+zoom*item.x-w*z,baseY+zoom*projectFeet(item.y)-top*z,2*w*z,(top+bottom)*z,fn)
  buttons[buttons.length-1].prop=item
 }
+function toyArt(b){
+ const v=b.visit,n=b.toy
+ const u=v?.phase==='play'?v.time-.86:0
+ const q=u>0&&u<2.4?u%1.2:0
+ const w=bound((q-.33)/.83,0,1),hit=Math.sin(w*Math.PI),dir=v?.p.dir||1
+ const roll=[4,6,28].includes(n),tall=n===7||n===75
+ const shift=roll?dir*hit*(n===6?22:17):0
+ const lift=hit*(n===75?1:n===28?17:n===4?10:6)
+ const spin=dir*(roll?hit*.83:Math.sin(w*10)*hit*(n===75?.13:.42))
+ oval(shift,2,27-lift*.34,7,'#944a2335')
+ tilted(shift,-(tall?25:21)-lift,spin*57,()=>icon(n,0,0,tall?1.94:1.69))
+ if(n===5&&hit>.12)for(const d of [-1,1])line(24*d,-38-lift,31*d,-44-lift,'#c47a32',2.3)
+}
 function addLitterLayers(layers){
+ for(const b of colony.toys){
+  if(moving(b)||Math.abs(worldLeft()+b.x*zoom-195)>254)continue
+  layers.push({y:b.y,draw:()=>{
+   local(b.x,projectFeet(b.y),propScale(b.y),()=>toyArt(b))
+   propHit(b,39,56,15,()=>{
+    if(b.visit)return msg(called(b.visit.p.a.i)+'正在玩'+names[b.toy]+'  ·  长按可收起')
+    const p=colony.playAt(b)
+    if(p){sound('paw');msg(called(p.a.i)+'发现了'+names[b.toy])}
+    else msg('等小猫休息好再来玩吧')
+   })
+  }})
+ }
  for(const tray of colony.trays){
   if(moving(tray))continue
   const {x,y}=tray,X=worldLeft()+x*zoom
@@ -6120,17 +6300,71 @@ function taskLines(plan){
   if(kind==='keys')return ['都回家啦','找小禾拿钥匙']
   return [plan.text,plan.label]
  }
+}
+// The small yard notebook and the full page must always agree. No state is
+// advanced while drawing them. Rewards still require their normal claim tap.
+function nextTask(){
+ const plan=rescuePlan(s)
+ const step=(title,desc,label,action,art=1)=>({title,desc,label,action,art})
+ if(plan){
+  const [title,desc]=taskLines(plan)
+  return {...step(title,desc,plan.label,leadRescue),icon:plan.icon}
+ }
  const lost=s.home.find(a=>a.lost)
- if(lost)return [called(lost.i)+'跑到院外了','去巡护接它']
- if(s.end)return ['小院地契','看看奶奶的信']
- if(s.keys.length&&s.home.length>=s.cap)return ['小院住满啦','再清一处侧院']
- if(s.keys.length&&litterBlock(s))return ['准备猫砂盆','每 5 只猫用一盆']
- if(s.keys.length)return ['新的寻猫线索',clues[s.keys[0]]+' + '+names[cats[s.keys[0]][2]]]
- if(s.nestFinds?.length)return ['猫窝里有新收获','待领取 '+s.nestFinds.length+' 件宝贝']
- return s.trip?['猫咪散步中','去看看寻宝']:['和猫咪交朋友','一起找信物']
+ if(lost)return step(called(lost.i)+'跑到院外了','带罐头去接它回家','去巡护',openWard,6)
+ const available=s.home.filter(a=>!a.lost&&s.trip?.i!==a.i)
+ const see=(a,menuName)=>()=>{openCat(s.home.indexOf(a));if(menuName)openMenu(menuName)}
+ const earn=(title,amount)=>step(title,'还差 '+(amount-s.coin)+' 金币，去交订单','去合成',()=>go(1),2)
+ const treat=a=>{
+  const name=called(a.i)
+  if(!s.bag[14]&&!s.bag[2]&&!s.bag[fortuneCookie]){
+   if(s.coin<price[2])return earn('给'+name+'买罐头',price[2])
+   return step('给'+name+'买罐头','杂货铺 · 罐头 12 金币','去商店',()=>go(2),3)
+  }
+  return step('照顾'+name,'健康 '+a.hp+' / 80 · '+(s.bag[14]?'给它用药':'给它喂食'),'去照顾',see(a,'照护'),8)
+ }
+ const weak=available.filter(a=>a.hp<=40).sort((a,b)=>a.hp-b.hp)[0]
+ if(weak)return treat(weak)
+ if(s.nestFinds?.length)return step('去猫窝收宝贝','有 '+s.nestFinds.length+' 件新收获','去收取',openNest,0)
+ if(s.end)return step('小院地契','读读奶奶最后的来信','去读信',()=>modal='letter',0)
+ const key=s.keys.find(i=>!s.home.some(a=>a.i===i))
+ if(key!=null){
+  if(s.home.length>=s.cap)return step('给新朋友留个位置','清通一处侧院，增加 2 个猫位','去清扫',clearSide,3)
+  const need=litterBlock(s)
+  if(need){
+   const full=need.includes('满了')
+   if(!full&&s.coin<trayPrice)return earn('添一个猫砂盆',trayPrice)
+   return step(full?'先清理猫砂盆':'添一个猫砂盆',full?'铲干净后就能接猫回家':'每 5 只猫需要一个盆',full?'去清理':'去添盆',()=>modal='trayShop',4)
+  }
+  const n=cats[key][2],name=called(key)
+  if(!s.bag[n]){
+   if(s.coin<price[n])return earn('给'+name+'买'+names[n],price[n])
+   return {...step('给'+name+'买'+names[n],'已有'+clues[key]+' · 还差'+names[n],'购买 · '+price[n]+' 金币',()=>{if(buyOne(n)){s.slots=[key,n];modal='place'}}),icon:n}
+  }
+  return {...step('接'+name+'回家',clues[key]+' + '+names[n],'去布置',()=>{s.slots=[key,n];modal='place'}),icon:n}
+ }
+ if(s.trip)return step(called(s.trip.i)+'在散步','交一单，让它提前回家','去合成',()=>go(1),2)
+ const a=available.filter(eligible).sort((a,b)=>b.love-a.love)[0]
+ if(!a){
+  const best=available.sort((a,b)=>Number(!!a.mad)-Number(!!b.mad)||b.hp-a.hp)[0]
+  if(!best)return step('看看院里的猫','先看看谁需要帮忙','去巡护',openWard,10)
+  const name=called(best.i)
+  if(best.mad)return step('哄哄'+name,'它最喜欢'+names[cats[best.i][2]],'去看看',see(best,'照护'),10)
+  if(best.hp<80)return treat(best)
+  if(!(best.trust&1)&&!s.bag[2]&&!s.bag[fortuneCookie]){
+   if(s.coin<price[2])return earn('给'+name+'买罐头',price[2])
+   return step('给'+name+'买罐头','杂货铺 · 罐头 12 金币','去商店',()=>go(2),3)
+  }
+  if(!(best.trust&1))return step('给'+name+'喂食','喂食、摸摸和玩具各试一次','去喂食',see(best,'照护'),6)
+  if(!(best.trust&2))return step('摸摸'+name,'在猫背上轻轻上下划','去摸摸',see(best),10)
+  return step('陪'+name+'玩玩具','玩一次就能一起寻宝','去陪玩',see(best,'玩具'),7)
+ }
+ if(!s.rolls.play)return step('陪'+called(a.i)+'寻宝','玩一次玩具，试着找信物','去陪玩',see(a,'玩具'),7)
+ if(!s.rolls.walk)return step('让'+called(a.i)+'去散步','点每日散步，回来后看猫窝','去寻宝',()=>modal='diary',0)
+ return step('再找一轮信物','再交 '+seekAgain(s)+' 单，恢复互动寻宝','去合成',()=>go(1),2)
 }
 function taskBook(){
- const [first,second]=taskLines(rescuePlan(s)),y=footLine-44
+ const {title:first,desc:second}=nextTask(),y=footLine-44
  const pressed=down&&!modal&&down.x<=192&&down.y>=y-48
  tilted(100,y+(pressed?2:0),-2,()=>{
   emboss(()=>box(-82,-32,171,77,11,'#af7343'))
@@ -6144,12 +6378,12 @@ function taskBook(){
   }
   note('任务手帐',-15,-21,15,leafInk)
   txt(s.roomKey?s.home.length+'/20':found(s)+'/5',34,-21,s.roomKey?11:13,leafInk)
-  sticker(0,-60,12,39,-6)
+  sticker(1,-60,12,38,-6)
   note(first,12,3,14.8,nut,'center',105)
   note(second,12,22,12.8,'#a45230','center',105)
   caret(72,12,1,'#a06a3e',3.6)
   tape(-77,34,31,27)
-  if(ready(s)||s.findVelvet)pip(80,-33)
+  if(ready(s)||s.findVelvet||s.nestFinds?.length)pip(80,-33)
  },pressed?.98:1)
  hit(9,y-47,183,95,()=>modal='tasks')
 }
@@ -6750,6 +6984,11 @@ function yardHUD(){
  if(s.roomKey)side(36,2,0,'寻宝',()=>modal='diary',5,!!s.nestFinds?.length)
  side(353,0,3,'商店',()=>go(2),5)
  side(353,1,4,'布置',()=>modal='place',-3,s.litter.trays.some(a=>a.count>=10))
+ if(s.roomKey){
+  doorKey(353,y+242,1)
+  handtag(353,y+270,'进屋')
+  hit(323,y+214,64,71,openRoom)
+ }
  taskBook();mergeSticker()
 }
 function yardOptions(){
@@ -6758,7 +6997,7 @@ function yardOptions(){
  btn('铲屎官昵称  ·  '+(s.keeperName||'去填写')+'  ›',69,290,252,45,()=>beginNaming(null),peach,16)
  txt('划过猫背摸摸，熟悉后可长按抱起',195,364,15)
  txt('左右滑动空地，点边上的扫帚清路',195,394,15)
- txt('拖动纸盒、猫砂盆和猫抓板来布置',195,424,15)
+ txt('拖动物件换位置，长按纸箱可调大小',195,424,15)
  btn('回到橘树下',69,453,252,45,()=>{modal='';visit(0)},gold,15)
  btn(storyMode?'试玩版':'从头玩',69,512,252,45,()=>{save();location.hash=storyMode?'courtyard':'rescue';location.reload()},peach,15)
 }
@@ -6928,44 +7167,43 @@ function memorySheet(){
 }
 function taskSheet(){
  taskCover(false)
- const count=roamEnd(s)-roamStart(s)+1,plan=rescuePlan(s)
- const list=warnings(),lost=list.find(a=>a.lost),full=!s.end&&s.home.length>=s.cap
+ const count=roamEnd(s)-roamStart(s)+1,list=warnings()
  const goal=s.roomKey?20:5,now=s.roomKey?s.home.length:found(s)
- box(38,153,312,112,15,'#f9ecd2')
- sticker(0,75,197,57,-6)
- note(s.end?'小院地契':s.roomKey?'让更多的猫安家':'找回走散的五只猫',113,182,16,nut,'left')
- note(now+' / '+goal+' 只',330,183,13,leafInk,'right')
- box(113,201,217,8,4,'#e6cc9d')
- if(now)box(113,201,217*now/goal,8,4,'#8aa85e')
- note(s.roomKey?'读奶奶的信':ready(s)?'去见小禾':'翻开寻猫手记',112,235,14,leafInk,'left')
- caret(325,235,1,leafInk)
- hit(38,153,312,112,()=>modal=s.roomKey?'letter':ready(s)?'handover':'missing')
- note('小院已开放 '+count+' / '+plotCount(s)+' 处',195,299,17)
- gateSwitch(-1,51,322,136);gateSwitch(1,203,322,136)
- note('猫位 '+s.home.length+' / '+s.cap+'    ·    清一处 +2    搭一架 +1',195,392,14,'#906e55')
- box(38,421,312,73,15,'#e6efcf')
- sticker(10,72,456,49,-7)
- note('小院巡护',108,443,16,nut,'left')
- note(list.length?list.length+' 只猫需要帮助':'大家都好好的',108,471,14,leafInk,'left')
- note('去看看',297,456,14,leafInk);caret(331,456,1,leafInk)
- hit(38,421,312,73,openWard)
- sticker(1,62,531,33,-5);note('接下来',87,531,17,nut,'left')
- line(153,531,337,531,'#dbbf90',1)
- paper(38,564,312,99,12,'#fffdf4')
- tape(301,563,4,43)
- const [title,desc]=taskLines(plan)
- const needsTray=!full&&s.keys.length&&!!litterBlock(s)
- const target=full&&s.keys.length?2:s.keys.length?4:5
- if(lost)sticker(6,70,613,44)
- else if(plan)icon(plan.icon,70,613,1.15)
- else sticker([0,0,3,0,4,1][target],70,613,43)
- note(title,98,598,16,nut,'left',140)
- note(desc,98,628,14,'#a55730','left',140)
- const label=lost?'去找回':plan?plan.label:s.end?'读信':needsTray?'看猫砂盆':target===2?'去清扫':target===4?'去布置':'去寻宝'
- const action=lost?openWard:plan?leadRescue:()=>s.end?modal='letter':needsTray?modal='trayShop':target===2?clearSide():target===4?modal='place':modal='diary'
- box(241,591,97,46,15,leafFill);stitch(245,595,89,38,11,'#eaf2c1')
- note(label,289,614,15,ivory,'center',87)
- hit(239,587,104,55,action)
+ const next=nextTask()
+ paper(38,161,312,135,17,'#fff1ca')
+ trim(38,161,312,135,17,'#d79349',1.5)
+ box(50,149,101,32,11,'#c7603d')
+ paw(68,165,.72,ivory);note('接下来',109,166,16,ivory)
+ tape(301,161,5,43)
+ oval(79,230,31,31,'#fffaf0')
+ if(next.icon!=null)icon(next.icon,79,229,1.38)
+ else sticker(next.art,79,228,53,-5)
+ note(next.title,121,203,18,nut,'left',213)
+ note(next.desc,121,231,14,'#965033','left',212)
+ box(122,250,211,35,12,leafFill);stitch(126,254,203,27,9,'#dceba6')
+ note(next.label,222,268,16,ivory);caret(312,268,1,ivory)
+ hit(38,150,312,146,next.action)
+ box(38,312,312,106,15,'#f5ecd8')
+ sticker(0,72,343,48,-6)
+ note(s.end?'小院地契':s.roomKey?'让更多的猫安家':'找回走散的五只猫',106,336,15,nut,'left')
+ note(now+' / '+goal+' 只',334,337,13,leafInk,'right')
+ box(106,353,225,7,4,'#e6cc9d')
+ if(now)box(106,353,225*now/goal,7,4,'#8aa85e')
+ note(s.roomKey?'读奶奶的信':ready(s)?'去见小禾':'翻开寻猫手记',63,388,15,leafInk,'left')
+ caret(s.roomKey?174:322,388,1,leafInk)
+ hit(38,312,s.roomKey?156:312,106,()=>modal=s.roomKey?'letter':ready(s)?'handover':'missing')
+ if(s.roomKey){
+  shelfButton('钥匙 · 进屋',203,371,132,openRoom,3)
+ }
+ note('小院已开放 '+count+' / '+plotCount(s)+' 处',195,448,16)
+ gateSwitch(-1,51,469,136);gateSwitch(1,203,469,136)
+ note('猫位 '+s.home.length+' / '+s.cap+'    ·    清一处 +2    搭一架 +1',195,542,14,'#906e55')
+ box(38,573,312,83,15,'#e6efcf')
+ sticker(10,72,613,49,-7)
+ note('小院巡护',108,600,16,nut,'left')
+ note(list.length?list.length+' 只猫需要帮助':'大家都好好的',108,630,14,leafInk,'left')
+ note('去看看',297,613,14,leafInk);caret(331,613,1,leafInk)
+ hit(38,573,312,83,openWard)
 }
 const xy=k=>[left+step*(k%columns+.5),boardTop+step*(Math.floor(k/columns)+.5)]
 const ease=u=>1-(1-u)**3
@@ -8006,14 +8244,304 @@ function move(k){
  }
  selected=-1
 }
+// The room is a visit. Outdoor positions, sleep, litter and capacity stay with
+// the colony. Only owned decor and its floor coordinates are saved here.
+let roomArt=null,decorDrag=null,roomEdit=false,roomChoice=-1,visitors=[],roomTick=0
+function doorKey(x,y,z){
+ local(x,y,z,()=>{
+  oval(0,2,24,24,'#a4633d48');oval(0,0,24,24,'#ae7947');oval(0,0,22.8,22.8,'#fffbe8')
+  tilted(0,0,39,()=>{
+   for(const [col,w] of [['#975123',6],['#ffc24d',3.8]]){
+    line(0,-5,0,17,col,w);line(1,15,6,15,col,w);line(1,9,4,9,col,w)
+   }
+   oval(0,-8,10,10,'#924a28');oval(0,-8,8.9,8.9,wash(0,-17,0,1,'#fff298','#ffce46','#eb8737'))
+   paw(0,-7,.55,'#b26026');line(-6,-11,-4,-13,'#fffde1',2)
+   tilted(-8,0,14,()=>{tri(-1,0,-9,-5,-8,4,'#e56f59');tri(1,0,8,6,9,-4,'#ef8c6a');oval(0,0,3.2,3.2,'#c15237')})
+  })
+ })
+}
+function furnish(j){
+ const wood='#945835',light='#ffc776',dark='#97502c',cream='#fff2d6'
+ const framed=(x,y,w,h,r,fill,edge=wood)=>{
+  box(x,y,w,h,r,fill);trim(x,y,w,h,r,edge,1.6)
+ }
+ const fill=(y,h,...cols)=>wash(0,y,0,y+h,...cols)
+ const timber=()=>fill(-88,90,'#fff0ad','#eca459','#dc874d')
+ const feet=w=>{for(const d of [-1,1])framed(d*w-5,-21,10,22,3,timber())}
+ if(j===0){
+  oval(0,3,108,52,'#b17047')
+  oval(0,0,108,52,'#fff0ba')
+  for(let k=0;k<56;k++){
+   const a=k*Math.PI/28
+   line(100*Math.cos(a),47*Math.sin(a),106*Math.cos(a),51*Math.sin(a),'#dda65b',1.35)
+  }
+  oval(0,0,101,48,'#7e994e');oval(0,-1,98,45,'#adbf70');oval(0,-1,87,39,'#e6eaa8');oval(0,-1,84,37,'#cddc90')
+  for(let k=0;k<8;k++){
+   const a=k*Math.PI/4
+   daisies(67*Math.cos(a),26*Math.sin(a),.88)
+  }
+  paw(0,-1,1.84,'#f7f3c2')
+ }
+ if(j===1){
+  framed(-20,-37,40,36,10,fill(-37,36,'#aa562d','#e68d54','#f1ab6b'))
+  framed(-24,-40,48,10,4,'#ffc285');daisies(1,-16,1)
+  line(0,-40,-3,-91,wood,8)
+  for(const [x,y,r] of [[-18,-67,20],[1,-89,22],[19,-74,20],[1,-62,21]]){
+   oval(x,y,r,r,'#5d793a');oval(x,y-2,r-1,r-1,fill(y-r,2*r,'#dced6f','#97af37','#6e9b3d'))
+   for(const d of [-1,1])sprig(x+4*d,y-2,10,.72*d,'#d5e359')
+  }
+  for(const [x,y] of [[-19,-64],[11,-87],[15,-54],[-8,-93]]){
+   oval(x,y,8.5,8.5,dark);oval(x,y,7.7,7.7,fill(y-7,15,'#ffed55','#ff981e','#ed8226'))
+   oval(x-2,y-4,2.7,1.8,ivory);sprig(x,y-6,8,.92,'#426b39')
+  }
+  daisies(-1,-73,.9);daisies(29,-69,.7)
+ }
+ if(j===2){
+  feet(55)
+  framed(-68,-91,136,78,19,fill(-91,78,'#ffe6a4','#d5834d'))
+  for(const x of [-62,0]){
+   c.save();box(x,-86,62,55,13,cream);c.clip()
+   gingham(x,-86,62,55,'#fff4d1','#ec9b6888',7);c.restore()
+   trim(x,-86,62,55,13,'#bf7844',1.4)
+   oval(x+31,-58,3,3,'#ce7442')
+  }
+  framed(-69,-46,138,36,10,fill(-46,36,'#ffce83','#e4864b'))
+  framed(-62,-49,124,25,9,fill(-49,25,'#fff7c8','#ffda86','#ffad68'))
+  stitch(-56,-45,112,16,7,'#c97847')
+  for(const x of [-77,56])framed(x,-56,21,44,8,fill(-56,44,'#ffefb2','#ffcb71','#e59451'))
+  tilted(33,-59,13,()=>{framed(-18,-16,36,34,7,'#b2c982','#62854e');daisies(0,0,1.4)})
+ }
+ if(j===3){
+  oval(0,-8,25,9,wood);oval(0,-10,24,8,light)
+  framed(-10,-65,20,55,9,fill(-65,55,'#c96e36','#ffdba2','#fff8e1'))
+  oval(0,-49,29,8,'#efaa57')
+  const cap=()=>{c.moveTo(-31,-55);c.bezierCurveTo(-27,-103,27,-103,31,-55);c.bezierCurveTo(29,-42,-29,-42,-31,-55)}
+  path(fill(-91,45,'#ffcb8a','#fb8d70','#dc5a39'),cap);path(wood,cap,1.7)
+  for(const [x,y,r] of [[-17,-64,5],[1,-79,6],[14,-59,4]])oval(x,y,r,r,cream)
+  line(14,-48,14,-31,wood,1.5);oval(14,-31,3,3,'#e99c32')
+ }
+ if(j===4){
+  feet(38)
+  framed(-7,-46,14,41,4,light)
+  oval(0,-36,60,24,wood);oval(0,-38,59,23,timber())
+  oval(0,-45,60,24,wood);oval(0,-45,58.5,22.5,'#ffda8b')
+  oval(0,-45,52,19,'#edac57');oval(0,-45,50,18,'#ffe3a5')
+  oval(-20,-45,17,7,ivory);icon(39,-21,-51,.78)
+  oval(21,-47,16,6,'#b27335');oval(21,-48,16,6,cream)
+  oval(32,-58,6,6,wood);oval(32,-58,4,4,'#ffda8b')
+  framed(10,-65,21,17,7,'#add4bb')
+  oval(20.5,-64,10.5,4,cream);oval(20.5,-64,8,3,'#965631')
+ }
+ if(j===5)local(0,-25,1.35,wovenBed)
+ if(j===6){
+  feet(33)
+  framed(-44,-103,88,97,4,timber());framed(-38,-97,76,63,2,'#a76035')
+  for(let k=0;k<2;k++){
+   const y=-37-31*k
+   for(let a=0;a<7;a++){
+    const h=19+(a*11+4*k)%11,x=-35+10*a
+    framed(x,y-h,9,h,2,['#e7987b','#fce69e','#8bb7ab','#b5c67a'][(a+k)%4])
+    line(x+2,y-6,x+7,y-6,cream,1.7)
+   }
+   framed(-39,y,78,4,1,light)
+  }
+  for(let x of [-38,1]){framed(x,-29,37,19,3,light);oval(x+18,-19,3,3,wood)}
+  framed(-46,-108,92,9,4,'#ffd18b')
+ }
+ if(j===7){
+  for(let a=0;a<14;a++)oval(34*Math.cos(a*.45),14*Math.sin(a*.45)-15,8,8,'#c67560')
+  for(let a=0;a<14;a++)oval(34*Math.cos(a*.45),14*Math.sin(a*.45)-16,7,7,'#fff5d8')
+  oval(0,-17,37,18,'#a55348');oval(0,-18,36,17,fill(-36,35,'#ffd3be','#eb8e7f'))
+  line(-26,-11,-18,-8,'#fed1ac',2);paw(0,-19,1.13,cream)
+ }
+}
+function decorShop(){
+ furnishings.forEach(([name,cost,X,Y,w,h],j)=>{
+  const x=17+j%2*182,y=182+Math.floor(j/2)*105,owned=s.interior?.[j]
+  paper(x+1,y+1,171,98,16)
+  const z=Math.min(61/w,52/h)
+  local(x+40,y+30+(j?h*.48*z:0),z,()=>furnish(j))
+  note(name,x+115,y+23,15,nut,'center',95)
+  note(owned?(owned.stored?'已收起':'屋里已摆好'):'室内装饰',x+115,y+44,12,leafInk)
+  const label=!s.roomKey?'找回五只猫后开启':owned?(owned.stored?'重新摆出':'进屋调整'):cost+' 金币 · 购买'
+  shelfButton(label,x+14,y+58,145,()=>{
+   if(!s.roomKey){modal=ready(s)?'handover':'missing';return}
+   if(owned){owned.stored=false;openRoom(j);return}
+   if(s.coin<cost)return msg('还差 '+(cost-s.coin)+' 金币，去工作室接单吧')
+   if(buyDecor(s,j)){sound('slide');msg(name+'摆好啦，进屋可以移动')}
+  },!s.roomKey?2:owned?3:1)
+ })
+ paper(18,605,353,86,16)
+ doorKey(53,647,.98)
+ note(s.roomKey?'奶奶的空屋':'等五只猫回家',88,634,16,nut,'left')
+ note(s.roomKey?'装饰可反复摆放':'找小禾领钥匙',88,660,14,leafInk,'left')
+ shelfButton(s.roomKey?'用钥匙进屋':'去看任务',236,629,118,()=>{if(s.roomKey)openRoom();else{go(0);modal='tasks'}})
+}
+function openRoom(j=-1){
+ if(!s.roomKey)return
+ go(0);modal='room';roomEdit=j>=0;roomChoice=j;decorDrag=null;roomTick=t
+ roomArt??=loadSheet('assets/rooms-2f9a497e718a.webp')
+ // Visiting cats walk here temporarily. Never teleport a sleeping or absent cat.
+ visitors=colony.agents.filter(p=>!p.a.lost&&p.a.i!==s.trip?.i&&!isAsleep(p)&&!p.perch&&!p.toilet&&!p.carton&&!p.board)
+  .slice(0,3).map((p,k)=>({a:p.a,x:[120,280,166][k],y:[406,515,603][k],dir:k===1?-1:1,
+   stop:t+2+k*2,walked:0,stroke:-9}))
+ sound('slide')
+}
+function roomItems(){
+ return Object.keys(s.interior||{}).map(Number).filter(j=>furnishings[j]&&!s.interior[j].stored)
+  .map(j=>({j,...s.interior[j],...(decorDrag?.j===j?decorDrag.pos:{})})).sort((a,b)=>!a.j?-1:!b.j?1:a.y-b.y)
+}
+function moveInside(kind){
+ if(!roomEdit)return false
+ if(kind===0&&py>206&&py<692){
+  const item=roomItems().reverse().find(({j,x,y})=>{
+   const [,,,,w,h]=furnishings[j]
+   return Math.abs(px-x)<w/2&&Math.abs(py-y+(j?h*.43:0))<h*.58
+  })
+  roomChoice=item?.j??-1
+  if(!item){frame();return true}
+  decorDrag={j:item.j,dx:item.x-px,dy:item.y-py,pos:{x:item.x,y:item.y}}
+  down=null
+ }
+ if(!decorDrag)return false
+ const {j,dx,dy}=decorDrag,w=furnishings[j][4]
+ const pos={x:bound(px+dx,w/2+4,386-w/2),y:bound(py+dy,j?303:342,j?667:625)}
+ decorDrag.pos=pos
+ if(kind===2){Object.assign(s.interior[j],pos);decorDrag=null;save();sound('tap')}
+ frame();return true
+}
+function roomBackground(){
+ box(0,-U,390,H,0,'#ffe5ba')
+ for(let y=288,k=0;y<780+U;y+=42,k++){
+  box(0,y,390,42,0,['#f5cb97','#ffd9a3','#fbd29f','#ffdbad'][k%4])
+  line(0,y,390,y,'#dba16d',1.2);line(0,y+1,390,y+1,'#fff0c7',1.6)
+  for(let x=-184+79*k%183;x<390;x+=186){
+   line(x,y+1,x,y+42,'#d99e69',1.3);line(x+1.4,y+2,x+1.4,y+40,'#ffe8b9',1)
+   for(let a=0;a<3;a++){
+    const u=x+14+((k+a)*39)%84,v=y+9+a*10
+    line(u,v,u+23+a*11,v,'#de9e5955',1.1)
+   }
+   line(x+7,y+8,x+8,y+8,'#bd774c99',2)
+  }
+ }
+ // Warm daylight broken up by the window mullions.
+ c.save();c.translate(235,297);c.transform(1,0,-.53,1,0,0)
+ for(let k=0;k<3;k++)for(let i=0;i<3;i++)box(k*50,i*81,46,76,2,'#fffad946')
+ c.restore()
+ box(0,68,390,219,0,'#fee2b0')
+ if(roomArt?.ready){
+  for(const j of [0,1])c.drawImage(roomArt.img,512*j*2,520,512,498,j*195,73,195,219)
+ }
+ box(0,286,390,8,1,'#b57441');box(0,288,390,3,1,'#ffc781')
+ box(0,294,390,26,0,wash(0,294,0,320,'#a95d322f','#b9763300'))
+ for(let i=0;i<12;i++)oval((i*37+17)%132+258-48*Math.sin(i),165+(i*57+12)%245+4*Math.sin(t+i),1.6,1.6,'#fffcd399')
+}
+function sunRoom(){
+ buttons=[];roomBackground()
+ const dt=bound(t-roomTick,0,.12);roomTick=t
+ const things=roomItems(),layers=things.map(({j,x,y})=>({y:j?y:0,draw:()=>{
+  if(roomEdit&&roomChoice===j){
+   oval(x,y,10+furnishings[j][4]/2,j?21:60,'#ffffffad')
+  }
+  if(j)oval(x,y-1,furnishings[j][4]*.46,11,'#ae6c343c')
+  local(x,y,1,()=>furnish(j))
+ }}))
+ visitors=visitors.filter(v=>!v.a.lost&&v.a.i!==s.trip?.i)
+ if(!roomEdit){
+  hit(0,283,390,397,()=>{
+   const v=visitors.slice().sort((a,b)=>Math.hypot(px-a.x,py-a.y)-Math.hypot(px-b.x,py-b.y))[0]
+   if(v){v.dest=[bound(px,57,333),bound(py,337,666)];v.stop=t;v.stroke=-9}
+  })
+  for(const [k,v] of visitors.entries()){
+   if(!v.dest&&t>=v.stop)v.dest=[62+(v.x*3.12+k*14)%264,379+k*111+Math.sin(t)*25]
+   const age=t-v.stroke
+   const z=.64+.18*(v.y-300)/375
+   let pose=age<1.4?'rub':k===1?'sit':'blink',q=age<1.4?age/1.4:((t+k)*.36)%1
+   if(v.dest){
+    const dx=v.dest[0]-v.x,dy=v.dest[1]-v.y,d=Math.hypot(dx,dy),f=Math.min(1,dt*75/(d||1))
+    if(Math.abs(dx)>2)v.dir=Math.sign(dx)
+    v.x+=dx*f;v.y+=dy*f;v.walked+=d*f/(82*z)
+    pose='walk';q=v.walked%1
+    if(d<2){v.dest=null;v.stop=t+5+k}
+   }
+   const {x,y,dir,a}=v
+   layers.push({y,draw:()=>{
+    oval(x,y,65*z,10*z,'#91532933')
+    yardCat(a,x,y,z,pose,q,dir,0)
+    if(age<1.4)littleHeart(x,y-z*119-age*16,Math.sin(age/1.4*Math.PI))
+    hit(x-66*z,y-104*z,132*z,110*z,()=>{
+     v.dest=null;v.stop=t+3;v.stroke=t;catSound('trill',a)
+    })
+   }})
+  }
+ }
+ layers.sort((a,b)=>a.y-b.y).forEach(layer=>layer.draw())
+ gingham(0,-U,390,U+77,'#fef3d3','#f0cd9755',10)
+ box(0,73,390,7,1,'#975c37');box(0,74,390,3,1,'#f5bd75')
+ paper(13,15,83,42,15);caret(30,36,-1);note('回小院',64,36,15)
+ hit(8,6,94,62,()=>go(0))
+ note('橘香小屋',195,26,20)
+ note('室内床位 '+houseSize(s)+' 张',195,51,13,leafInk)
+ paper(290,15,87,42,15);coinMark(310,35);note(String(s.coin),344,36,16)
+ const chosen=roomEdit&&roomChoice>=0
+ const help=roomEdit?chosen?furnishings[roomChoice][0]+' · 拖动摆放':'拖动装饰，轻点选中':visitors.length?'点地板叫猫过来，点猫摸摸它':'小猫都在忙，过会儿再来吧'
+ handtag(195,679,help,false,235)
+ paper(16,704,358,61,18)
+ shelfButton(roomEdit?'完成':'布置',27,716,98,()=>{roomEdit=!roomEdit;roomChoice=-1},roomEdit?0:3)
+ if(chosen)shelfButton('收起',139,716,110,()=>{
+  s.interior[roomChoice].stored=true;roomChoice=-1;msg('收好啦，在室内装饰里可以免费摆回')
+ },1)
+ else shelfButton('添床位',139,716,110,()=>{go(2);msg('日常用品右下角可扩建猫舍')},1)
+ shelfButton('买装饰',263,716,100,()=>{go(2);toyShelf=2})
+}
+
+let toyShelf=0
+const shopStock=()=>toyShelf===2?[]:toyShelf?[...yardToyIds.slice(4),...yardToyIds.slice(0,4)]:goods.concat(18)
 function shop(){
-txt('小镇杂货铺',195,117,23)
-txt(s.roomKey&&s.cap<20?'每只可寻宝的猫让扩建少花 4%，最多减 24%':s.findVelvet?(s.bag[4]?'线球买好了，回小院点「布置」':s.coin>=28?'买一只线球，绒绒就听得见啦':'先去工作室赚够 28 金币'):!s.home.length?(s.bag[2]?'罐头买好了，点下方小院去布置':s.coin>=12?'买一份罐头，和奶奶留下的蓝碟一起摆好':'先去工作室合成鱼排，赚 12 金币'):'物品存入背包，在小院布置或给猫咪使用',195,152,13)
-goods.concat(18).forEach((n,j)=>{
-let x=17+j%2*182,y=182+Math.floor(j/2)*105,is=n===18,cost=is?expansion(s):price[n]
-panel(x,y,173,100,18);icon(is?8:n,x+38,y+35,1.36)
-txt(is&&!s.roomKey?'上锁的猫舍':is?(s.cap===20?'猫舍已齐全':'第 '+(areaCount(s)+1)+' 间猫舍'):names[n],x+108,y+26,16);txt(is&&!s.roomKey?'找回五只猫后开启':is?(s.cap===20?'共 20 个床位':'照护补贴 '+careDiscount(s)+'%'):'拥有 '+(s.bag[n]||0),x+108,y+48,12)
-btn(is&&!s.roomKey?'查看委托':is&&s.cap===20?'已满级':cost+' 金币  '+(is?'+'+nextHouseGain(s)+' 床':'购买'),x+14,y+60,145,34,()=>{
+ box(0,-U,390,H,0,'#faeed7')
+ gingham(0,75,390,630,'#fcf2dc','#eccca440',12)
+ // Canvas awning, stitched price cards and a shortcut to the same inventory as the yard.
+ box(0,-U,390,80+U,0,'#dae5c2')
+ for(let i=0;i<15;i++){
+  box(26*i,68,26,23,10,'#91583229')
+  box(26*i,66,26,22,10,i%2?'#ef9575':'#fff9db')
+  box(26*i,66,26,12,0,i%2?'#f9ab88':'#fffce9')
+ }
+ sticker(3,46,112,45,-5)
+ note('小镇杂货铺',76,114,22,nut,'left')
+ warehouseLink(271,96)
+ for(const [j,title] of ['日常用品','猫咪玩具','室内装饰'].entries()){
+  const x=17+j*121,chosen=j===toyShelf
+  box(x,141,113,35,13,chosen?leafFill:'#f3dfbf')
+  if(chosen)stitch(x+4,145,105,27,9,'#dde9a3')
+  note(title,x+56,159,15,chosen?ivory:nut)
+  hit(x,139,113,40,()=>{toyShelf=j;until=0})
+ }
+ if(toyShelf===2)return decorShop()
+ shopStock().forEach((n,j)=>{
+ const x=17+j%2*182,y=182+Math.floor(j/2)*105,is=n===18,cost=is?expansion(s):price[n]
+ const locked=is&&!s.roomKey,max=is&&s.cap===20,isToy=yardToyIds.includes(n)
+ const title=locked?'猫舍待解锁':is?(max?'猫舍已齐全':'第 '+(areaCount(s)+1)+' 间猫舍'):names[n]
+ const qty=s.bag[n]||0,placed=qty-inStorage(s,n)
+ const info=locked?'找回五只猫后开启':is?(max?'共 20 个床位':'补贴 '+careDiscount(s)+'% · +'+nextHouseGain(s)+' 床'):placed?'拥有 '+qty+' · 院里 '+placed:'拥有 '+qty
+ paper(x+1,y+1,171,98,16)
+ oval(x+38,y+32,25,24,toyShelf?'#f6efd8':'#faeddb')
+ oval(x+38,y+51,18,4,'#b5753927')
+ if(is)icon(8,x+38,y+30,1.28)
+ else icon(n,x+38,y+30,1.35)
+ note(title,x+110,y+23,16,nut,'center',98)
+ note(info,x+110,y+44,13,leafInk,'center',96)
+ const affordable=s.coin>=cost
+ box(x+14,y+62,145,32,13,locked||max?'#ebd9c0':affordable?'#e8ac51':'#dcc5a6')
+ box(x+14,y+60,145,32,13,locked||max?'#e3eacb':affordable?'#ffe3a0':'#f3e5d4')
+ if(locked||max)note(locked?'查看委托':'已满级',x+87,y+77,14,leafInk)
+ else{
+  coinMark(x+36,y+76)
+  note(String(cost),x+65,y+77,16,affordable?nut:'#a45438')
+  line(x+89,y+67,x+89,y+85,'#c89960',1)
+  note(is?'扩建':'购买',x+123,y+77,15,nut)
+ }
+ hit(x+8,y+56,157,42,()=>{
 if(is&&!s.roomKey){modal=ready(s)?'handover':'missing';return}
 if(is&&s.cap===20)return msg('猫舍已经足够大啦')
 if(s.coin<cost)return msg(is?'还差 '+(cost-s.coin)+' 金币，每只寻宝猫可减 4%':'金币不足，去工作室接单吧')
@@ -8022,8 +8550,8 @@ const q=rescuePlan(s)
 buyOne(n)
 if(q?.kind==='buy'&&q.icon===n){leadRescue();return}
 if(q?.kind==='nurse'&&n===14){leadRescue();return}
-msg(names[n]+'已放进背包')
-},s.coin<cost?peach:gold,14)
+msg(names[n]+(isToy?'已放进仓库，点右上角可摆出':'已放进背包'))
+})
 })
 supplyCards()
 }
@@ -8037,10 +8565,10 @@ function supplyCards(){
  const n=yardForTree(),old=s.trees[n],item=old||s.packedTree
  ;['猫砂盆','猫抓板','猫爬架'].forEach((title,j)=>{
   const x=17+120*j,tree=j===2
-  panel(x,605,114,85,16,'#fffaf0')
+  paper(x,604,114,88,16,'#fffaf0')
   if(tree)catTree(x+56,652,Math.min(.19,43/thumbnailHeight(item)),item)
   else smallProp(j===0,x+55,630,.49)
-  txt(title,x+57,660,14)
+  note(title,x+57,659,15)
   const desc=tree?(n==null?'去清扫':old?'改造爬架':item?'免费摆回':'128 金币 · 试搭'):
     j===0?colony.trays.length+' 个 · 去管理':boardPrice+' 金币 · 选购'
   txt(desc,x+57,678,12,leafInk)
@@ -8174,10 +8702,134 @@ function clueIcon(i,x,y){
   }else paw(0,0,1.65,red)
  },-.16)
 }
+// Only the placement and size belong in the save. This drawer is local UI state.
+let drawerTab=0,drawerPage=0,drawerBack='',drawerToys=[],editingProp=null
+const percent=b=>Math.round(b.scale*100)+'%'
+const screenCenter=()=>bound((195-worldLeft())/zoom,roamStart(s)*390+130,roamEnd(s)*390+260)
+function warehouseLink(x,y){
+ panel(x,y,99,39,16,leafFill)
+ stitch(x+4,y+4,91,31,12,'#dee7a7')
+ local(x+23,y+24,.245,()=>drawCarton({x:0,y:0,kind:0,dir:1,scale:1},true))
+ note('仓库',x+65,y+20,16,ivory)
+ hit(x,y,99,40,()=>{
+  colony.syncCartons()
+  drawerTab=drawerPage=0;drawerBack=modal;until=0
+  drawerToys=yardToyIds.slice().sort((a,b)=>Number(!s.bag[a])-Number(!s.bag[b]))
+  modal='warehouse'
+ })
+}
+function shelfButton(label,x,y,w,action,style=0){
+ const bg=[leafFill,'#f9e6c4','#f0eada','#dce8cd'][style]
+ box(x,y+2,w,35,13,style?'#dfc9ac':'#576f3a')
+ box(x,y,w,35,13,bg)
+ note(label,x+w/2,y+18,14,style===0?ivory:style===2?'#948577':style===3?leafInk:nut)
+ hit(x-2,y-4,w+4,44,action)
+}
+function editFurniture(b){
+ go(0);editingProp=b;modal='arrange'
+ const x=worldLeft()+b.x*zoom
+ if(x<92||x>298)visit(b.x/390-.5,true)
+}
+function arrangeBar(){
+ const b=editingProp
+ buttons=[]
+ const x=worldLeft()+b.x*zoom,y=baseY+projectFeet(b.y)*zoom
+ const Y=y>463?198:507
+ const close=()=>{modal='';editingProp=null}
+ hit(0,-U,W,H,close)
+ tri(x-8,y+15,x+8,y+15,x,y+6,ivory)
+ handtag(x,y+24,b.box?'纸箱 '+percent(b):names[b.toy],true,95)
+ paper(24,Y,342,110,21);stitch(30,Y+6,330,98,15)
+ hit(24,Y,342,110,()=>{})
+ note(b.box?'纸箱大小':'院里的'+names[b.toy],49,Y+33,17,nut,'left')
+ if(b.box){
+  note(percent(b),238,Y+33,17,leafInk)
+  for(const sign of [-1,1]){
+   const index=boxSizes.indexOf(b.scale)+sign
+   shelfButton(sign<0?'−':'＋',214+sign*66,Y+14,48,()=>{
+    if(!boxSizes[index])return
+    if(!canMoveProp(b))return msg('等小猫跳出来再调整吧')
+    if(!colony.resizeBox(b,sign))return msg('旁边有点挤，先挪到空地上吧')
+    sound('tap')
+   },boxSizes[index]?3:2)
+  }
+ }else note('轻点邀请小猫来玩',334,Y+33,14,leafInk,'right')
+ shelfButton('收进仓库',44,Y+59,140,()=>{colony.putAway(b);close();sound('slide');msg('收好啦  ·  在布置里打开仓库')},1)
+ shelfButton('完成',197,Y+59,148,close)
+}
+function warehouse(){
+ dimYard()
+ paper(16,73,358,634,23);stitch(22,79,346,622,18);tape(195,74,-3,66,true)
+ note('小院仓库',195,111,21)
+ exitBadge(338,111,()=>modal=drawerBack)
+ for(const [j,label] of ['玩具','纸箱'].entries()){
+  const x=36+163*j,active=j===drawerTab
+  box(x,139,155,40,14,active?leafFill:'#f5ead5')
+  if(active)stitch(x+4,143,147,32,11,'#d4dfa4')
+  const count=j?colony.cartons.size+' / '+colony.allBoxes.size:colony.toys.length+' / '+toyLimit
+  note(label+'   '+count,x+77,159,16,active?ivory:nut)
+  hit(x,139,155,41,()=>{drawerTab=j;drawerPage=0;until=0})
+ }
+ const boxed=drawerTab===1
+ note(boxed?'清扫杂物得到纸箱，收起后保留大小和位置':'全院最多摆 '+toyLimit+' 件玩具，轻点玩具邀请小猫',195,202,14,leafInk)
+ const list=boxed?[...colony.allBoxes.values()]:drawerToys
+ const pages=Math.max(1,Math.ceil(list.length/4))
+ drawerPage=Math.min(drawerPage,pages-1)
+ if(!list.length){
+  local(195,389,1.12,()=>drawCarton({x:0,y:0,dir:1,kind:1,scale:1},true))
+  note('还没有纸箱',195,444,18)
+  note('点院门旁的扫帚，清扫一堆杂物就有啦',195,481,14,leafInk)
+ }
+ list.slice(4*drawerPage,4*drawerPage+4).forEach((item,j)=>{
+  const y=223+j*86,number=drawerPage*4+j+1
+  const inside=boxed?colony.cartons.has(item.id):false
+  box(35,y,320,78,16,j%2?'#f6eddd':'#faeed6')
+  oval(69,y+39,27,27,'#fffaf0')
+  if(boxed){
+   local(69,y+53,.36,()=>drawCarton({...item,x:0,y:0,dir:1,visit:null,scale:1},true))
+   note('纸箱 '+number,103,y+27,16,nut,'left',90)
+   note((inside?'院里':'库内')+' · '+percent(item),103,y+52,13,leafInk,'left')
+   if(inside){
+    shelfButton('大小',205,y+21,65,()=>editFurniture(item),3)
+    shelfButton('收起',278,y+21,66,()=>{colony.putAway(item);sound('slide')},1)
+   }else shelfButton('放回小院',205,y+21,139,()=>{
+    const b=colony.unpackBox(item.id,screenCenter())
+    if(!b)return msg('这里放不下，换块空地吧')
+    focusProp(b);sound('paw');msg('直接拖动换位置，长按调大小')
+   })
+  }else{
+   const n=item,placed=colony.toys.filter(b=>b.toy===n),free=inStorage(s,n)
+   icon(n,69,y+39,1.39)
+   note(names[n],103,y+27,16,nut,'left')
+   note('库内 '+free+' · 院里 '+placed.length,103,y+52,13,leafInk,'left',98)
+   const full=colony.toys.length>=toyLimit
+   if(placed.length)shelfButton('收起',205,y+21,65,()=>{colony.putAway(placed[placed.length-1]);sound('slide')},1)
+   if(free>0)shelfButton('摆出',278,y+21,66,()=>{
+    if(full)return msg('院里已摆满，先收起一件玩具吧')
+    const b=colony.layToy(n,screenCenter())
+    if(!b)return msg('这里放不下，换块空地吧')
+    focusProp(b);sound('paw');msg('轻点邀请小猫，拖动换位置，长按收起')
+   },full?2:0)
+   else shelfButton('去买',278,y+21,66,()=>{go(2);toyShelf=1},3)
+  }
+ })
+ if(pages>1){
+  for(const dir of [-1,1]){
+   const x=195+dir*80
+   box(x-25,572,50,33,14,'#f1e3c9');caret(x,588,dir)
+   hit(x-32,566,64,45,()=>drawerPage=(drawerPage+dir+pages)%pages)
+  }
+  note((drawerPage+1)+' / '+pages,195,589,16)
+ }
+ line(45,618,345,618,'#e1caa6',1)
+ note(boxed?'长按纸箱调大小，拖到花丛后藏起来':'拖动换位置，长按可单独收起',195,641,14)
+ note(boxed?'轻点纸箱，邀请猫咪来捉迷藏':'找猫或送最爱时先用库存，再用院里的玩具',195,667,13,leafInk)
+}
 function place(){
 sheet('布置小院',562)
-btn('猫砂盆  ·  '+s.litter.trays.length,65,164,124,37,()=>modal='trayShop',mint,14)
-btn('猫抓板  ·  '+colony.boards.length,201,164,124,37,()=>modal='scratchShop',gold,14)
+warehouseLink(35,163)
+btn('猫砂盆 '+s.litter.trays.length,145,163,99,39,()=>modal='trayShop','#deecd9',14)
+btn('猫抓板 '+colony.boards.length,253,163,99,39,()=>modal='scratchShop','#ffdfa5',14)
 txt('放下信物和喜欢的东西，等一位新朋友',195,220,14)
 for(let j of [0,1]){
 let n=s.slots[j],x=62+j*140
@@ -8866,6 +9518,9 @@ function diary(){
 function overlay(){
 if(modal==='faces')return sampleFaces()
 if(modal==='notes')return sampleNotes()
+if(modal==='room')return sunRoom()
+if(modal==='warehouse')return warehouse()
+if(modal==='arrange')return arrangeBar()
 if(modal==='trayShop'||modal==='scratchShop')return supplies(modal==='trayShop')
 if(modal==='nestReceipt')return findsSheet()
 if(modal==='voices')return catRecord()
@@ -8888,9 +9543,10 @@ if(modal==='kit')welcomeKit()
 if(modal==='diary')diary()
 if(modal==='welcome'){
  sheet('收到空房钥匙',410)
- icon(8,195,278,1.8)
- wrap('先照顾好'+called(4)+'吧。健康达到 80，再试试喂养、摸摸和玩具，就能跟它一起找信物了。',49,338,292,15)
- wrap('镇上也给小院批了补贴。每只可以一起寻宝的猫，都能让扩建少花 4%，最多省 24%。',49,435,292,14)
+ doorKey(195,263,1.36)
+ shelfButton('用钥匙进屋',118,294,154,openRoom,3)
+ wrap('空屋打开了！以后点小院右边的「进屋」就能回来。先照顾好'+called(4)+'，健康到 80，再试试喂养、摸摸和玩具。',49,355,292,14)
+ wrap('每多一只可以寻宝的猫，添床位就能少花 4%，最多省 24%。',49,435,292,14)
  btn('去寻宝',55,518,132,43,()=>modal='diary',mint)
  btn('照顾'+called(4),202,518,132,43,()=>{openCat(s.home.findIndex(a=>a.i===4));openMenu('照护')},gold)
 }
@@ -8916,7 +9572,8 @@ if(modal==='hint'){let name=called(focus),[,trait,item]=cats[focus];sheet(name+'
 if(modal==='letter'){
 sheet(s.end?'小院地契':'奶奶的来信',330)
 wrap(grannyLetters[s.end?1:0],48,311,293)
-btn('收好信件',113,474,164,44,()=>modal='')}
+btn('收好信件',44,474,133,44,()=>modal='',peach)
+btn('用钥匙进屋',185,474,159,44,openRoom)}
 }
 function finishArrival(){
  const {k,replay}=entry
@@ -8973,7 +9630,7 @@ if(modal==='assemble'){
  if(t<until){panel(51,130,288,39,19,milk);txt(toast,195,149,13)}
  return
 }
-if(!page)home();else [null,work,shop,album][page]()
+if(!page){if(modal!=='room')home()}else [null,work,shop,album][page]()
 let top=api?Math.max(56-U,32):27
 if(page===1){
  top=deskTop()
@@ -9015,6 +9672,7 @@ if(!kind){unlocked=true;syncTheme(true)}
 if(entry)return
 let p=api?e.changedTouches[0]:e;if(!p)return
 px=(api?p.clientX:p.clientX-canvas.getBoundingClientRect().left)*390/w;py=(api?p.clientY:p.clientY-canvas.getBoundingClientRect().top)*H/h-U
+if(modal==='room'&&moveInside(kind))return
 if(openingTouch(kind))return
 if(adjustTree(kind))return
 if(propGesture(kind))return
@@ -9048,7 +9706,7 @@ down=null;drag=false
 if(!reading&&modal!=='recap')save()
 frame()
 }}
-function cancel(){turnDrag=null;furniture=null;helping=null;grip=null;carry=null;if(tool?.held)returnTool();drag=false;down=null;panning=false}
+function cancel(){turnDrag=null;decorDrag=null;furniture=null;helping=null;grip=null;carry=null;if(tool?.held)returnTool();drag=false;down=null;panning=false}
 if(api){api.onTouchStart(e=>event(e,0));api.onTouchMove(e=>event(e,1));api.onTouchEnd(e=>event(e,2));api.onHide(save);api.onTouchCancel(cancel)}
 else {
  // Handle gestures entirely on the game surface. Suppress the browser's synthetic tap and long-press menu.
